@@ -1,4 +1,4 @@
-name: FP4 Minimax & Hadamard Lean 4 CI (v1.1.1)
+name: FP4 Minimax & Hadamard Lean 4 CI (v1.1.2)
 
 on:
   push:
@@ -98,24 +98,35 @@ jobs:
           sha256sum -c data/SHA256SUMS
           python3 - <<'PY'
           import json, pathlib
+          from decimal import Decimal, ROUND_HALF_EVEN
+          def r3(x):
+              return str(Decimal(str(x)).quantize(Decimal("0.001"), rounding=ROUND_HALF_EVEN))
+          def r4(x):
+              return str(Decimal(str(x)).quantize(Decimal("0.0001"), rounding=ROUND_HALF_EVEN))
           readme = pathlib.Path("README.md").read_text(encoding="utf-8")
           tex = pathlib.Path("paper/FP4_Minimax_Hadamard_Lean4.tex").read_text(encoding="utf-8")
-          bw = json.loads(pathlib.Path("data/blackwell_gpt_fp4_results.json").read_text(encoding="utf-8"))
+          bw = json.loads(pathlib.Path("data/blackwell_gpt_fp4_multiseed_results.json").read_text(encoding="utf-8"))
+          ms = bw["multi_seed_summary"]
           sqnr = bw["real_gpt_sqnr_audit"]
           must_appear = [
-              f"{bw['training_results']['BF16 Baseline']['final_val_loss']:.4f}",
-              f"{bw['training_results']['NVFP4-Max6']['final_val_loss']:.4f}",
-              f"{bw['training_results']['NVFP4-QuadAnchor']['final_val_loss']:.4f}",
-              f"{bw['training_results']['NVFP4-QuadAnchor + H16']['final_val_loss']:.4f}",
-              f"{sqnr['weights_sqnr_db']['mxfp4_minimax']:.3f}",
-              f"{sqnr['activations_sqnr_db']['mxfp4_minimax']:.3f}",
-              f"{sqnr['weights_sqnr_db']['mxfp4_ocp']:.3f}",
-              f"{sqnr['activations_sqnr_db']['mxfp4_ocp']:.3f}",
-              f"{sqnr['weights_sqnr_db']['nvfp4_quad_anchor+H']:.3f}",
-              f"{sqnr['activations_sqnr_db']['nvfp4_quad_anchor+H']:.3f}",
+              r4(ms['BF16 Baseline']['val_loss_mean']),
+              r4(ms['MXFP4-OCP v1.0']['val_loss_mean']),
+              r4(ms['MXFP4-OCP + H32']['val_loss_mean']),
+              r4(ms['NVFP4-Max6']['val_loss_mean']),
+              r4(ms['NVFP4-Max6 + H16']['val_loss_mean']),
+              r4(ms['NVFP4-4/6 (MIT)']['val_loss_mean']),
+              r4(ms['NVFP4-QuadAnchor']['val_loss_mean']),
+              r4(ms['NVFP4-QuadAnchor + H16']['val_loss_mean']),
+              r3(sqnr['weights_sqnr_db']['mxfp4_minimax']),
+              r3(sqnr['activations_sqnr_db']['mxfp4_minimax']),
+              r3(sqnr['weights_sqnr_db']['mxfp4_ocp']),
+              r3(sqnr['activations_sqnr_db']['mxfp4_ocp']),
+              r3(sqnr['weights_sqnr_db']['nvfp4_quad_anchor']),
+              r3(sqnr['activations_sqnr_db']['nvfp4_quad_anchor']),
+              r3(sqnr['activations_sqnr_db']['nvfp4_quad_anchor+H']),
           ]
           for tok in must_appear:
               assert tok in readme, f"Missing {tok} in README.md"
               assert tok in tex, f"Missing {tok} in paper/FP4_Minimax_Hadamard_Lean4.tex"
-          print(f"Verified {len(must_appear)}/{len(must_appear)} archived JSON headline metrics in both README.md and LaTeX manuscript.")
+          print(f"Verified {len(must_appear)}/{len(must_appear)} 3-seed guarded Blackwell JSON headline metrics in both README.md and LaTeX manuscript.")
           PY

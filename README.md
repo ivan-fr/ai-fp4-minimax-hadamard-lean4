@@ -1,4 +1,4 @@
-# Pure-Kernel Lean 4 Certification of Exact Hardware Minimax Scaling, Walsh-Hadamard Coherence, and Stochastic-Rounding SNR Thresholds for FP4 Training (v1.1.1)
+# Pure-Kernel Lean 4 Certification of Exact Hardware Minimax Scaling, Walsh-Hadamard Coherence, and Stochastic-Rounding SNR Thresholds for FP4 Training (v1.1.2)
 
 **Author:** Ivan Bešević (Independent Researcher)  
 **License:** MIT  
@@ -11,7 +11,7 @@
 
 This repository provides a self-contained, pure-kernel Lean 4 formalization (`Fp4Cert`, **187/187** audited public theorems: **70** FP4/Hadamard/SR domain theorems + **117** generic `OrderedField`/`QRat` algebraic foundation lemmas; zero `sorry`, zero `native_decide`, zero custom axioms, verified via exact theorem-name set equality in CI), independent strict-schema pure ISO C99 and zero-float Python verifiers (**16/16** dual tamper tests), and controlled empirical FP4 emulations for microscaled FP4 training (**NVIDIA Blackwell NVFP4** vs. **OCP MXFP4**).
 
-> **Practical takeaway (stated upfront):** The main contribution is exact discrete-lattice worst-case $\ell_\infty$ minimax characterization and machine-checked formal verification. Empirically, pure minimax scaling **reduces average-case SQNR** (e.g., on real GPT tensors, `MXFP4-Minimax` gets `18.125 / 16.823 dB` vs. `18.659 / 17.679 dB` for `MXFP4-OCP v1.0`; on Gaussian blocks, `NVFP4-Minimax` gets `19.74 dB` vs. `20.40 dB` for `NVFP4-Max6`). Guarded `QuadAnchor` recovers a **small SQNR gain** over `NVFP4-4/6` (`+0.19 dB` Gaussian, `+0.10 dB` Laplace, `+0.07 dB` $t_3$, `0.00 dB` on $10\times$ outliers / adversarial peaks; enforcing the guard costs `25.96 -> 20.40 dB` on adversarial peaks) while guaranteeing worst-case $\ell_\infty \le 9/73$. **No training-loss benefit is demonstrated:** on single-seed FineWeb 53M GPT (using the archived v1.0.0 unconstrained selector; guarded `QuadAnchor` has not yet been trained on GPU), standard `NVFP4-Max6` (`5.4066`) outperforms `BF16` (`5.4079`) and every proposed variant (`QuadAnchor` `5.4534`, `+H16` `5.4278`), and on the 3-seed residual task all NVFP4 methods lie within $1\sigma$ of FP32.
+> **Practical takeaway (stated upfront):** The main contribution is exact discrete-lattice worst-case $\ell_\infty$ minimax characterization and machine-checked formal verification. Empirically, pure minimax scaling **reduces average-case SQNR** (e.g., on real GPT tensors, `MXFP4-Minimax` gets `18.121 / 16.675 dB` vs. `18.670 / 17.493 dB` for `MXFP4-OCP v1.0`; on Gaussian blocks, `NVFP4-Minimax` gets `19.74 dB` vs. `20.40 dB` for `NVFP4-Max6`). Certified $\ell_\infty$-guarded `QuadAnchor` recovers a **modest SQNR gain** over `NVFP4-4/6` (`+0.19 dB` Gaussian, `+0.10 dB` Laplace, `+0.07 dB` $t_3$, `0.00 dB` on $10\times$ outliers / adversarial peaks; `+0.17 / +0.11 dB` on real GPT weights/activations, where the guard costs only `0.08 / 0.02 dB` vs. unguarded MSE, versus `25.96 -> 20.40 dB` on synthetic adversarial peaks) while guaranteeing worst-case $\ell_\infty \le 9/73$. On **3-seed Blackwell FineWeb-10B 53M GPT training** (800 steps, 24 runs = 629M tokens using the Lean-certified guarded selector), guarded `NVFP4-QuadAnchor` achieves the lowest 3-seed mean validation loss (`5.4379 ± 0.0169`) vs. `BF16` (`5.4463 ± 0.0100`), `NVFP4-Max6` (`5.4509 ± 0.0409`), `NVFP4-4/6` (`5.4535 ± 0.0197`), and `NVFP4-Max6 + H16` (`5.4538 ± 0.0024`), **but all NVFP4 methods and BF16 overlap within $\sim 1\sigma$** (as on the 3-seed residual MLP task), so no statistically significant training-loss separation among NVFP4 schemes is claimed. The only $>4\sigma$ training-loss separation is unrotated `MXFP4-OCP v1.0` (`5.5688 ± 0.0280`), fully recovered by $H_{32}$ (`5.4502 ± 0.0127`).
 
 ### Certified Mathematical Results (70 FP4/Hadamard/SR Theorems + 117 `OrderedField`/`QRat` Foundation Lemmas)
 
@@ -51,12 +51,13 @@ This repository provides a self-contained, pure-kernel Lean 4 formalization (`Fp
 | `tests/test_negative_tamper.py` | Dedicated **16-case** dual Python + ISO C99 negative tamper falsifiability suite (including extra-key rejection) |
 | `data/fp4_minimax_certificates.json` | Machine-readable exact rational certificate manifest (`linf_guarded_mse_min` policy & normal domain `[73/1152, 2044]`) |
 | `data/fp4_empirical_results.json` | Pinned-seed empirical SQNR (with normal-domain block $\ell_\infty$ audit), SNR $\sqrt{3}$, and true-FP32 3-block training results |
-| `data/blackwell_gpt_fp4_results.json` | Archived single-seed Blackwell FineWeb-10B 53M GPT BF16-GEMM emulation & offline BF16-checkpoint SQNR audit |
+| `data/blackwell_gpt_fp4_multiseed_results.json` | 3-seed (`20261223..20261225`) Blackwell FineWeb-10B 53M GPT BF16-GEMM emulation with **Lean-certified guarded `QuadAnchor`** & `NVFP4-Max6 + H16` (24 runs) + guarded real-GPT SQNR audit |
+| `data/blackwell_gpt_fp4_results.json` | Archived v1.0.0 single-seed Blackwell FineWeb-10B 53M GPT run (unconstrained forward `QuadAnchor`, retained for provenance) |
 | `experiments/run_local_fp4_benchmarks.py` | Reproducible NumPy + Matplotlib benchmark (NVIDIA 125/125 RNE ties, guarded `QuadAnchor`, true FP32, separated RNGs) & Figures 1-4 |
 | `experiments/eval_fineweb_fp4_gpt.py` | Pinned FineWeb-10B 53M Modern GPT BF16-GEMM FP4 emulation harness (`--steps 800`, `--seeds`, `--bench-kernel`, guarded `QuadAnchor`, `Max6 + H16`) |
-| `experiments/plot_blackwell_fig5.py` | Figure 5 vector plot generator for Blackwell FineWeb-10B results |
+| `experiments/plot_blackwell_fig5.py` | Figure 5 vector plot generator for 3-seed Blackwell FineWeb-10B results |
 | `experiments/eval_fp4_pytorch_gpu.py` | Companion synthetic-task PyTorch GPU FP4 harness (aligned NVIDIA RNE ties & guarded `QuadAnchor`) |
-| `paper/FP4_Minimax_Hadamard_Lean4.tex` | Full manuscript (pure ASCII LaTeX, v1.1.1) + compiled PDF & 5 vector figures |
+| `paper/FP4_Minimax_Hadamard_Lean4.tex` | Full manuscript (pure ASCII LaTeX, v1.1.2) + compiled PDF & 5 vector figures |
 
 ---
 
@@ -81,7 +82,7 @@ shasum -a 256 -c data/SHA256SUMS
 
 ---
 
-## Empirical Summary (v1.1.1)
+## Empirical Summary (v1.1.2)
 
 ### 1. Head-to-Head Block Quantization SQNR & Normal-Domain $\ell_\infty$ Guard (65,536 elems/dist, 100% normal-domain blocks)
 
@@ -111,17 +112,18 @@ All `NVFP4` variants remain within one standard deviation of the `FP32` baseline
 | NVFP4-QuadAnchor (Guarded, Unbiased SR) | `1.2114 ± 0.0149` | `58.06% ± 0.92%` |
 | NVFP4-QuadAnchor (Guarded, Unbiased SR) + H16 | `1.2133 ± 0.0164` | `58.27% ± 0.71%` |
 
-### 3. Archived Blackwell FineWeb-10B 53.02M Modern GPT (Numerical BF16-GEMM Emulation, Single Seed)
+### 3. 3-Seed Blackwell FineWeb-10B 53.02M Modern GPT (Lean-Certified Guarded `QuadAnchor`, BF16-GEMM Emulation)
 
-Pinned dataset `kjj0/fineweb10B-gpt2` @ `889765ea1f90` (verified SHA-256), 800 AdamW steps = 26.21M tokens/config, single seed `20261223`, numerical FP4 quantization-dequantization emulation executing GEMMs in BF16 (not native FP4 Tensor Core GEMM throughput). **Important caveats:** (i) archived training runs used the v1.0.0 *unconstrained* forward MSE `QuadAnchor` selector (the Lean-certified guarded selector has not yet been trained on GPU; multi-seed guarded runs are supported via `python3 experiments/eval_fineweb_fp4_gpt.py --seeds 20261223,20261224,20261225`); (ii) standard `NVFP4-Max6` (`5.4066`) achieves better single-seed validation loss and higher emulated throughput than BF16 (`5.4079`) and every proposed variant; (iii) offline `MXFP4-Minimax` has **lower** average SQNR (`18.125 / 16.823 dB`) than `MXFP4-OCP v1.0` (`18.659 / 17.679 dB`), confirming that minimax optimizes worst-case $\ell_\infty$ rather than average MSE:
+Pinned dataset `kjj0/fineweb10B-gpt2` @ `889765ea1f90` (verified SHA-256), 800 AdamW steps = 26.21M tokens/run across **3 seeds** (`20261223`, `20261224`, `20261225`; 24 runs = 629M total tokens, `65.3 min` wall time on NVIDIA RTX PRO 6000 Blackwell Workstation Edition, `data/blackwell_gpt_fp4_multiseed_results.json`), numerical FP4 quantization-dequantization emulation executing GEMMs in BF16 (not native FP4 Tensor Core GEMM throughput; standalone 8.39M-element CUDA-event kernel timings via `--bench-kernel`: `0.2484 ms` for `NVFP4-Max6`, `0.3055 ms` for guarded `NVFP4-QuadAnchor`, `0.4670 ms` for guarded `NVFP4-QuadAnchor + H16`). **Key takeaways:** (i) Certified $\ell_\infty$-guarded `NVFP4-QuadAnchor` achieves the lowest 3-seed mean validation loss (`5.4379 ± 0.0169`) and highest real-GPT weight SQNR (`21.380 dB`; `+H16` highest activation SQNR `21.595 dB`), **but all NVFP4 methods, `MXFP4 + H32`, and `BF16` lie within overlapping $\sim 1\sigma$ intervals** (no statistically significant training-loss separation among NVFP4 variants); (ii) unrotated `MXFP4-OCP v1.0` degrades by $>4\sigma$ (`5.5688 ± 0.0280`), fully recovered by $H_{32}$ (`5.4502 ± 0.0127`) at a `26.7%` emulated throughput cost; (iii) offline `MXFP4-Minimax` has **lower** average SQNR (`18.121 / 16.675 dB`) than `MXFP4-OCP v1.0` (`18.670 / 17.493 dB`), confirming minimax optimizes worst-case $\ell_\infty$ rather than average MSE. *(The earlier v1.0.0 single-seed unguarded run is retained in `data/blackwell_gpt_fp4_results.json` for provenance.)*
 
-| Configuration (Fwd RNE + Bwd SR) | FineWeb Val Loss | Val PPL | Emul. Speed | Real GPT Weights SQNR | Real GPT Activations SQNR |
+| Configuration (Fwd RNE + Bwd SR, 3 Seeds) | FineWeb Val Loss | Val PPL | Emul. Speed | Real GPT Weights SQNR | Real GPT Activations SQNR |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| BF16 Baseline | `5.4079` | `223.16` | `311.2k tok/s` | — | — |
-| MXFP4-Minimax (`ceil UE8M0`, offline SQNR only) | — | — | — | `18.125 dB` | `16.823 dB` |
-| MXFP4-OCP v1.0 | `5.5609` | `260.05` | `207.0k tok/s` | `18.659 dB` | `17.679 dB` |
-| MXFP4-OCP v1.0 + H32 | `5.4463` | `231.89` | `152.4k tok/s` | `18.665 dB` | `18.912 dB` |
-| NVFP4-Max6 (two-level + ceil-6 SR) | `5.4066` | `222.86` | `163.8k tok/s` | `20.433 dB` | `20.822 dB` |
-| NVFP4-4/6 (MIT, Unbiased SR) | `5.4556` | `234.06` | `162.3k tok/s` | `21.212 dB` | `21.425 dB` |
-| NVFP4-QuadAnchor (v1.0.0 unguarded MSE fwd) | `5.4534` | `233.56` | `156.9k tok/s` | `21.462 dB` | `21.604 dB` |
-| NVFP4-QuadAnchor + H16 (v1.0.0 unguarded) | `5.4278` | `227.66` | `125.0k tok/s` | `21.465 dB` | `21.657 dB` |
+| BF16 Baseline | `5.4463 ± 0.0100` | `231.91 ± 2.33` | `308.2k tok/s` | — | — |
+| MXFP4-Minimax (`ceil UE8M0`, offline SQNR only) | — | — | — | `18.121 dB` | `16.675 dB` |
+| MXFP4-OCP v1.0 | `5.5688 ± 0.0280` | `262.20 ± 7.32` | `207.8k tok/s` | `18.670 dB` | `17.493 dB` |
+| MXFP4-OCP v1.0 + H32 | `5.4502 ± 0.0127` | `232.82 ± 2.96` | `152.4k tok/s` | `18.670 dB` | `18.907 dB` |
+| NVFP4-Max6 (two-level + ceil-6 SR) | `5.4509 ± 0.0409` | `233.09 ± 9.63` | `164.4k tok/s` | `20.433 dB` | `20.903 dB` |
+| NVFP4-Max6 + H16 | `5.4538 ± 0.0024` | `233.63 ± 0.56` | `128.6k tok/s` | — | — |
+| NVFP4-4/6 (MIT, Unbiased SR) | `5.4535 ± 0.0197` | `233.61 ± 4.59` | `163.3k tok/s` | `21.214 dB` | `21.475 dB` |
+| NVFP4-QuadAnchor (Lean-certified guarded $\le 9/73$) | `5.4379 ± 0.0169` | `229.97 ± 3.87` | `153.7k tok/s` | `21.380 dB` | `21.588 dB` |
+| NVFP4-QuadAnchor + H16 (Lean-certified guarded) | `5.4494 ± 0.0143` | `232.64 ± 3.32` | `123.8k tok/s` | `21.377 dB` | `21.595 dB` |
