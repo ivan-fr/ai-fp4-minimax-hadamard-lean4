@@ -1,0 +1,6 @@
+{"version": "1.3.0",
+ "packagesDir": ".lake/packages",
+ "packages": [],
+ "name": "Fp4Cert",
+ "lakeDir": ".lake",
+ "fixedToolchain": false}

@@ -1,0 +1,62 @@
+name: FP4 Minimax & Hadamard Lean 4 CI (v1.0.0)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lean4-and-verifiers:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install elan & Lean 4.37.0
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Build pure-kernel Lean 4 library (zero Mathlib)
+        working-directory: lean
+        run: |
+          lake build
+
+      - name: Audit all 168 public theorem axioms (multi-line parser)
+        working-directory: lean
+        run: |
+          lake env lean Fp4Cert/Audit.lean > /tmp/audit_axioms.txt
+          python3 - <<'PY'
+          import re, pathlib, sys
+          text = pathlib.Path("/tmp/audit_axioms.txt").read_text(encoding="utf-8")
+          allowed = {"propext", "Classical.choice", "Quot.sound"}
+          entries = re.findall(
+              r"'([^']+)'\s+(does not depend on any axioms|depends on axioms:\s*\[([^\]]*)\])",
+              text,
+              flags=re.MULTILINE,
+          )
+          assert len(entries) == 168, f"Expected 168 audited theorems, got {len(entries)}"
+          for name, status, ax_str in entries:
+              if "does not depend" in status:
+                  continue
+              axs = {a.strip() for a in ax_str.split(",") if a.strip()}
+              bad = axs - allowed
+              assert not bad, f"Forbidden axioms in {name}: {bad}"
+          print(f"Verified all {len(entries)}/168 public Lean 4 theorems use only standard kernel axioms.")
+          PY
+
+      - name: Compile and run pure ISO C99 zero-float verifier
+        run: |
+          gcc -std=c99 -pedantic -pedantic-errors -Wall -Wextra -Werror -O2 \
+            verifiers/c99/verify_fp4_certs.c -o /tmp/verify_fp4_certs
+          /tmp/verify_fp4_certs
+
+      - name: Run zero-float Python (fractions.Fraction) verifier & negative tamper suite
+        run: |
+          python3 verifiers/python/verify_fp4_certs.py
+          python3 tests/test_negative_tamper.py
+
+      - name: Verify SHA-256 certificate manifest
+        run: |
+          sha256sum -c data/SHA256SUMS

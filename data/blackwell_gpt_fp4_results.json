@@ -1,0 +1,305 @@
+{
+  "schema": "blackwell-fineweb-fp4-gpt-v1",
+  "hardware": {
+    "gpu_name": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+    "vram_gb": 94.97,
+    "pytorch_version": "2.8.0+cu129",
+    "cuda_version": "12.9"
+  },
+  "dataset": {
+    "hf_repo": "kjj0/fineweb10B-gpt2",
+    "hf_revision": "889765ea1f903759787add96995d81171b632d0c",
+    "sha256": {
+      "fineweb_val_000000.bin": "5b95c8e0966f0861685b307b23dc5ae42b228ef74b28cb499784ae021f201640",
+      "fineweb_train_000001.bin": "771fa4a99b9fe0946ffb6e848b4ba5c6a9b0fe87860ebf03bc2c1c7e45f8178e"
+    },
+    "train_tokens_available": 100000000,
+    "val_tokens_available": 100000000
+  },
+  "model": {
+    "architecture": "Modern GPT (RoPE + QK-Norm + SwiGLU + Flash SDPA + Weight-Tied)",
+    "total_params": 53018624,
+    "fp4_quantized_params": 27262976,
+    "vocab_size": 50304,
+    "seq_len": 512,
+    "n_layer": 8,
+    "n_head": 8,
+    "n_embd": 512,
+    "d_ff": 1536,
+    "steps": 800,
+    "tokens_per_run": 26214400,
+    "batch_size": 32,
+    "grad_accum": 2,
+    "lr_max": 0.0012,
+    "seed": 20261223
+  },
+  "training_results": {
+    "BF16 Baseline": {
+      "label": "BF16 Baseline",
+      "scheme": "bf16_baseline",
+      "hadamard": false,
+      "seed": 20261223,
+      "steps": 800,
+      "tokens_trained": 26214400,
+      "eval_steps": [
+        0,
+        100,
+        200,
+        300,
+        400,
+        500,
+        600,
+        700,
+        800
+      ],
+      "val_losses": [
+        11.3198,
+        6.85045,
+        6.34181,
+        6.01464,
+        5.78484,
+        5.64236,
+        5.52306,
+        5.44582,
+        5.40787
+      ],
+      "final_val_loss": 5.40787,
+      "final_val_ppl": 223.1558,
+      "mean_last20_train_loss": 5.33506,
+      "wall_sec": 84.24,
+      "tokens_per_sec": 311192.9
+    },
+    "MXFP4-OCP v1.0": {
+      "label": "MXFP4-OCP v1.0",
+      "scheme": "mxfp4_ocp",
+      "hadamard": false,
+      "seed": 20261223,
+      "steps": 800,
+      "tokens_trained": 26214400,
+      "eval_steps": [
+        0,
+        100,
+        200,
+        300,
+        400,
+        500,
+        600,
+        700,
+        800
+      ],
+      "val_losses": [
+        11.32099,
+        6.89791,
+        6.43137,
+        6.12735,
+        5.90133,
+        5.76252,
+        5.66492,
+        5.59482,
+        5.56086
+      ],
+      "final_val_loss": 5.56086,
+      "final_val_ppl": 260.0464,
+      "mean_last20_train_loss": 5.48539,
+      "wall_sec": 126.64,
+      "tokens_per_sec": 206997.5
+    },
+    "MXFP4-OCP + H32": {
+      "label": "MXFP4-OCP + H32",
+      "scheme": "mxfp4_ocp",
+      "hadamard": true,
+      "seed": 20261223,
+      "steps": 800,
+      "tokens_trained": 26214400,
+      "eval_steps": [
+        0,
+        100,
+        200,
+        300,
+        400,
+        500,
+        600,
+        700,
+        800
+      ],
+      "val_losses": [
+        11.32074,
+        6.87242,
+        6.36841,
+        6.05426,
+        5.81379,
+        5.6665,
+        5.55945,
+        5.48258,
+        5.44625
+      ],
+      "final_val_loss": 5.44625,
+      "final_val_ppl": 231.887,
+      "mean_last20_train_loss": 5.37486,
+      "wall_sec": 172.06,
+      "tokens_per_sec": 152352.9
+    },
+    "NVFP4-Max6": {
+      "label": "NVFP4-Max6",
+      "scheme": "nvfp4_max6",
+      "hadamard": false,
+      "seed": 20261223,
+      "steps": 800,
+      "tokens_trained": 26214400,
+      "eval_steps": [
+        0,
+        100,
+        200,
+        300,
+        400,
+        500,
+        600,
+        700,
+        800
+      ],
+      "val_losses": [
+        11.3197,
+        6.85444,
+        6.34632,
+        6.01556,
+        5.78139,
+        5.63496,
+        5.52113,
+        5.44394,
+        5.40655
+      ],
+      "final_val_loss": 5.40655,
+      "final_val_ppl": 222.8614,
+      "mean_last20_train_loss": 5.3352,
+      "wall_sec": 160.03,
+      "tokens_per_sec": 163809.3
+    },
+    "NVFP4-4/6 (MIT)": {
+      "label": "NVFP4-4/6 (MIT)",
+      "scheme": "nvfp4_4over6",
+      "hadamard": false,
+      "seed": 20261223,
+      "steps": 800,
+      "tokens_trained": 26214400,
+      "eval_steps": [
+        0,
+        100,
+        200,
+        300,
+        400,
+        500,
+        600,
+        700,
+        800
+      ],
+      "val_losses": [
+        11.31972,
+        6.88254,
+        6.39068,
+        6.06106,
+        5.82373,
+        5.68086,
+        5.56726,
+        5.49124,
+        5.45558
+      ],
+      "final_val_loss": 5.45558,
+      "final_val_ppl": 234.0606,
+      "mean_last20_train_loss": 5.38256,
+      "wall_sec": 161.56,
+      "tokens_per_sec": 162261.1
+    },
+    "NVFP4-QuadAnchor": {
+      "label": "NVFP4-QuadAnchor",
+      "scheme": "nvfp4_quad_anchor",
+      "hadamard": false,
+      "seed": 20261223,
+      "steps": 800,
+      "tokens_trained": 26214400,
+      "eval_steps": [
+        0,
+        100,
+        200,
+        300,
+        400,
+        500,
+        600,
+        700,
+        800
+      ],
+      "val_losses": [
+        11.32017,
+        6.93732,
+        6.40781,
+        6.08767,
+        5.8356,
+        5.68597,
+        5.57416,
+        5.49121,
+        5.45344
+      ],
+      "final_val_loss": 5.45344,
+      "final_val_ppl": 233.5602,
+      "mean_last20_train_loss": 5.37933,
+      "wall_sec": 167.11,
+      "tokens_per_sec": 156867.3
+    },
+    "NVFP4-QuadAnchor + H16": {
+      "label": "NVFP4-QuadAnchor + H16",
+      "scheme": "nvfp4_quad_anchor",
+      "hadamard": true,
+      "seed": 20261223,
+      "steps": 800,
+      "tokens_trained": 26214400,
+      "eval_steps": [
+        0,
+        100,
+        200,
+        300,
+        400,
+        500,
+        600,
+        700,
+        800
+      ],
+      "val_losses": [
+        11.32015,
+        6.89409,
+        6.384,
+        6.05105,
+        5.80566,
+        5.65634,
+        5.54178,
+        5.46663,
+        5.42784
+      ],
+      "final_val_loss": 5.42784,
+      "final_val_ppl": 227.657,
+      "mean_last20_train_loss": 5.35788,
+      "wall_sec": 209.72,
+      "tokens_per_sec": 124995.0
+    }
+  },
+  "real_gpt_sqnr_audit": {
+    "weights_sqnr_db": {
+      "mxfp4_ocp": 18.6591,
+      "mxfp4_ocp+H": 18.6652,
+      "mxfp4_minimax": 18.125,
+      "nvfp4_max6": 20.433,
+      "nvfp4_4over6": 21.2119,
+      "nvfp4_quad_anchor": 21.4625,
+      "nvfp4_quad_anchor+H": 21.4647
+    },
+    "activations_sqnr_db": {
+      "mxfp4_ocp": 17.6789,
+      "mxfp4_ocp+H": 18.912,
+      "mxfp4_minimax": 16.8231,
+      "nvfp4_max6": 20.8217,
+      "nvfp4_4over6": 21.4254,
+      "nvfp4_quad_anchor": 21.6044,
+      "nvfp4_quad_anchor+H": 21.6572
+    },
+    "num_linear_layers": 32
+  },
+  "total_wall_sec": 1108.65
+}

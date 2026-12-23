@@ -1,0 +1,26 @@
+# Proprietary local engines, scratch files & build artifacts (never commit)
+rust/
+engine/
+private/
+search/
+scratch/
+*.local.*
+.env
+
+# Lean 4 build outputs
+lean/.lake/
+
+# C/Python/LaTeX build temporaries
+*.o
+*.out
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.synctex.gz
+*.toc
+__pycache__/
+*.pyc
+.DS_Store

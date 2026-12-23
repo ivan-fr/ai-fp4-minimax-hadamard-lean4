@@ -1,0 +1,6 @@
+name = "Fp4Cert"
+version = "1.0.0"
+defaultTargets = ["Fp4Cert"]
+
+[[lean_lib]]
+name = "Fp4Cert"
