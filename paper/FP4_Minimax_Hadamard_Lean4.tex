@@ -48,7 +48,7 @@
 \author{Ivan Be\v{s}evi\'{c}\\
   \small Independent Researcher}
 
-\date{December 23, 2026 \quad (v1.0.0)}
+\date{December 23, 2026 \quad (v1.1.0)}
 
 \begin{document}
 \maketitle
@@ -56,12 +56,12 @@
 \begin{abstract}
 Microscaled 4-bit floating-point formats---specifically OCP $\MXFP$ (block size $B=32$, $\UE$ power-of-two scales) and NVIDIA Blackwell $\NVFP$ (block size $B=16$, $\EfMt$ scales with a global FP32 tensor scale)---have emerged as the primary hardware substrate for next-generation deep-learning training and inference. Yet heuristic scaling rules (e.g., mapping the block maximum $M$ to $6$, $4$, or the OCP v1.0 octave $[4,8)$), coherence rotations, and gradient signal-to-noise (SNR) stability thresholds have largely been justified empirically or asymptotically rather than certified exactly at the discrete hardware lattice level.
 
-We present a self-contained, pure-kernel Lean~4.37.0 formalization (\texttt{Fp4Cert}, zero Mathlib, zero external dependencies, 168 audited public theorems with zero \texttt{sorry}, zero \texttt{native\_decide}, and zero custom axioms) establishing four exact, zero-gap results over any ordered field $K$:
+We present a self-contained, pure-kernel Lean~4.37.0 formalization (\texttt{Fp4Cert}, zero Mathlib, zero external dependencies, 181/181 audited public theorems with zero \texttt{sorry}, zero \texttt{native\_decide}, and zero custom axioms) establishing four exact, zero-gap results over any ordered field $K$:
 \begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
-  \item \textbf{Exact Continuous and Hardware Minimax Scaling for $\EtM$:} Defining $\varphi_{\EtM}(L) := \sup_{t \in [0,L]} |Q_{\EtM}(t)-t|/L$ for exact IEEE round-to-nearest-even (RNE) $\EtM$ quantization, we prove $\inf_{L>0} \varphi_{\EtM}(L) = \mathbf{1/9}$, uniquely attained at $L^* \in \{9/4, 9/2\}$. Over the discrete $\UE$ hardware lattice (255 finite scales), the exact minimax relative $\ell_\infty$ error is $\mathbf{1/5}$ on the optimal octave $[5/2,5]$---matched by an exhaustive lower bound across all 255 scales at witness peak $M^*=5$ (3 attaining scales), strictly improving on OCP $\MXFP$ v1.0's supremum $1/4$. Over the discrete $\EfMt$ hardware lattice (126 positive finite scales), the exact minimax relative $\ell_\infty$ error is $\mathbf{9/73} \approx 0.12329$ on the optimal window $[73/18, 73/16]$ (width ratio $9/8$, matching the worst normal $\EfMt$ step), achieved by $\mathrm{ceil}_{\EfMt}(M/(73/16))$ and matched with zero gap across all 126 positive finite $\EfMt$ scales at $M^* = 73/16$ (4 attaining scales: $s \in \{1, 9/8, 2, 9/4\}$). We also prove end-to-end hardware covering theorems bridging every peak $M$ in the normal $\EfMt$ and $\UE$ ranges to an explicit hardware scale code $c$ guaranteeing pointwise block error $\le (9/73)M$ and $\le (1/5)M$, respectively, together with exact worst-case squared-error gain factors: $5329/1296 \approx 4.112\times$ over OCP $\MXFP$ v1.0, $5329/2601 \approx 2.049\times$ over standard $\NVFP$ RNE-6 ($3/17$), and $5329/4624 \approx 1.153\times$ over adaptive RNE-4 ($9/68$).
+  \item \textbf{Exact Continuous, Hardware Minimax Scaling, and Guarded Multi-Anchor Selection for $\EtM$:} Defining $\varphi_{\EtM}(L) := \sup_{t \in [0,L]} |Q_{\EtM}(t)-t|/L$ for exact IEEE round-to-nearest-even (RNE) $\EtM$ quantization, we prove $\inf_{L>0} \varphi_{\EtM}(L) = \mathbf{1/9}$, uniquely attained at $L^* \in \{9/4, 9/2\}$. Over the discrete $\UE$ hardware lattice (255 finite scales), the exact minimax relative $\ell_\infty$ error is $\mathbf{1/5}$ on $[5/2,5]$, matched across all 255 scales at witness peak $M^*=5$ (3 attaining scales) and strictly improving on OCP $\MXFP$ v1.0's certified supremum $\sup_{L \in [4,8)} \varphi_{\EtM}(L) = 1/4$. Over the discrete $\EfMt$ lattice (126 positive finite scales), the exact minimax relative $\ell_\infty$ error is $\mathbf{9/73} \approx 0.12329$ on $[73/18, 73/16]$ (width ratio $9/8$), achieved constructively for every normal-domain peak $M \in [73/1152,\, 2044]$ via $\mathrm{ceil}_{\EfMt}(M/(73/16))$ and matched with zero gap across all 126 positive scales at $M^* = 73/16$ (4 attaining scales: $s \in \{1, 9/8, 2, 9/4\}$). We further certify the exact operating-window bounds of RNE-4 ($9/68$), Ceil-4 ($9/64$), RNE-6 ($3/17$), and Ceil-6 ($3/16$), together with worst-case squared $\ell_\infty$ ratios ($5329/1296 \approx 4.112\times$ vs.\ OCP $\MXFP$ v1.0; note that worst-case $\ell_\infty^2$ ratios do not imply equal average-case MSE or training-loss reductions). Finally, we formally certify the $\ell_\infty$-guarded \texttt{QuadAnchor} selector (\lid{quad\_anchor\_guarded\_selector\_sound}), proving both hard pointwise error $\le (9/73)M$ and optimal MSE among feasible candidates, alongside a machine-checked 16-element counterexample proving why an unconstrained MSE selector violates $9/73$.
   \item \textbf{Exact Walsh--Hadamard Coherence and Universal Fourth Moments:} We certify exact orthogonality $H_B^\top H_B = B I_B$ for $B \in \{16, 32\}$, exact $B\times$ single-spike peak-squared compression alongside an unrandomized constant-vector anti-compression counterexample ($B^2\times$ amplification), and universal structural-induction formulas over all $2^B$ Rademacher sign masks in arbitrary dimension $B \in \N$: $\sum_\sigma (\sigma\cdot x) = 0$, $\sum_\sigma (\sigma\cdot x)^2 = 2^B \|x\|_2^2$, and $\sum_\sigma (\sigma\cdot x)^4 = 2^B (3\|x\|_2^4 - 2\|x\|_4^4)$.
-  \item \textbf{Exact Zero-Gap Stochastic-Rounding SNR Threshold and Dead-Zone Stall:} We prove exact unbiasedness and variance $(x-a)(b-x) \le (b-a)^2/4$ for stochastic rounding (SR), yielding an exact $16/9$ worst-case SR variance ratio between max-6 and max-4 scaling. For any $L$-smooth 1D objective with step size $\eta = \alpha/L$ and unbiased SR noise variance $\sigma_q^2$, expected single-step descent satisfies $\E[\Delta f] \ge \frac{\alpha}{2L}((2-\alpha)g^2 - \alpha\sigma_q^2)$ with exact equality on $f(x)=\frac{L}{2}x^2$, giving a zero-gap descent threshold $|g| > \sqrt{\alpha/(2-\alpha)}\,\sigma_q$---recovering the empirical $\sqrt{3}\,\sigma_q$ threshold exactly at $\alpha = 3/2$. Moreover, adaptive step sizing $\eta^* = \frac{1}{L}\frac{g^2}{g^2+\sigma_q^2}$ guarantees strict expected descent for every $g \ne 0$, whereas deterministic $\EtM$ RNE stalls irreversibly for all $|g| \le s/4$ under every learning rate.
-  \item \textbf{Independent Zero-Float Verifiers and Blackwell Empirical Validation:} All rational certificates are cross-checked by independent pure ISO~C99 (zero \texttt{\_\_int128}, zero floats) and Python \texttt{fractions.Fraction} verifiers with negative tamper-rejection suites. Controlled NumPy FP4 experiments confirm the $\sqrt{3}$ sign-flip and dead-zone dynamics, while a pinned-revision FineWeb-10B benchmark on an NVIDIA RTX PRO 6000 Blackwell GPU (53.02M-parameter Modern GPT, 26.2M tokens/config across 7 configurations) shows that \texttt{NVFP4-QuadAnchor} (+ $H_{16}$) achieves the highest real-GPT weight SQNR ($21.465$\,dB) and live activation SQNR ($21.657$\,dB)---beating $\NVFP$-4/6 ($+0.25/+0.23$\,dB), $\NVFP$-Max6 ($+1.03/+0.84$\,dB), and $\MXFP$-OCP ($+2.81/+3.98$\,dB)---while randomized $H_{32}$ recovers $75\%$ of the $\MXFP$-OCP pretraining perplexity gap ($260.05 \to 231.89$) and $\NVFP$-\texttt{QuadAnchor} + $H_{16}$ reaches validation perplexity $227.66$ versus $223.16$ for BF16.
+  \item \textbf{Exact Zero-Gap Stochastic-Rounding SNR Threshold and Dead-Zone Stall:} We prove exact unbiasedness and variance $(x-a)(b-x) \le (b-a)^2/4$ for stochastic rounding (SR), derive directly from the seven $\EtM$ codebook brackets the exact worst-case SR variances $M^2/64$ (max-4, attained at $\frac{7}{8}M$) and $M^2/36$ (max-6, attained at $\frac{5}{6}M$) with ratio $16/9$, and establish for any $L$-smooth 1D objective with step size $\eta = \alpha/L$ and unbiased SR noise variance $\sigma_q^2$ that $\E[\Delta f] \ge \frac{\alpha}{2L}((2-\alpha)g^2 - \alpha\sigma_q^2)$ with exact equality on $f(x)=\frac{L}{2}x^2$, recovering the $\sqrt{3}\,\sigma_q$ threshold exactly at $\alpha = 3/2$. Adaptive step sizing $\eta^* = \frac{1}{L}\frac{g^2}{g^2+\sigma_q^2}$ guarantees strict expected descent for every $g \ne 0$, whereas deterministic $\EtM$ RNE stalls irreversibly for all $|g| \le s/4$ under every learning rate.
+  \item \textbf{Independent JSON-Validating Zero-Float Verifiers and Empirical Evaluation:} All rational certificates in \lid{data/fp4\_minimax\_certificates.json} are directly parsed and cross-checked by independent pure ISO~C99 (zero \lid{\_\_int128}, zero floats) and strict-integer Python \lid{fractions.Fraction} verifiers passing 14/14 dual negative tamper-rejection tests. Controlled NumPy benchmarks (NVIDIA tie-to-even $\EfMt$ verified on 125/125 midpoints; genuine FP32 baseline; separated RNG streams) verify that guarded \texttt{QuadAnchor} keeps blockwise worst-case $\ell_\infty \le 9/73$ across all 20,480 normal-domain blocks while outperforming $\NVFP$-Max6 and $\NVFP$-4/6 in SQNR. A supplementary single-seed FineWeb-10B numerical FP4 emulation study with BF16 GEMMs on an NVIDIA RTX PRO 6000 Blackwell GPU (53.02M Modern GPT, 26.2M tokens/config) highlights the trade-off between real-tensor SQNR (where \texttt{QuadAnchor} + $H_{16}$ ranks first at $21.465/21.657$\,dB) and early QK-Norm validation loss (where $\NVFP$-Max6 reaches $5.4066$ vs.\ $5.4278$ for \texttt{QuadAnchor} + $H_{16}$ and $5.4079$ for BF16).
 \end{enumerate}
 \end{abstract}
 
@@ -71,17 +71,17 @@ Low-precision 4-bit floating-point arithmetic has moved rapidly from post-traini
 
 Recent empirical papers have identified three critical phenomena governing FP4 quantization quality and training stability:
 \begin{itemize}[leftmargin=1.5em,itemsep=2pt]
-  \item \textbf{Block-scaling choice:} Mapping block maximum $M$ to the maximum $\EtM$ grid value $6$ leaves a wide $[4,6]$ gap of step size $2$; \emph{Four Over Six}~\cite{four_over_six_2025} showed that adaptively choosing between ceilings $L \in \{4,6\}$ significantly lowers MSE on Gaussian and near-Gaussian blocks. Yet the \emph{exact} minimax ceiling on the actual discrete $\EfMt$ and $\UE$ hardware scale lattices had not been formally characterized.
+  \item \textbf{Block-scaling choice:} Mapping block maximum $M$ to the maximum $\EtM$ grid value $6$ leaves a wide $[4,6]$ gap of step size $2$; \emph{Four Over Six}~\cite{four_over_six_2025} showed that adaptively choosing between ceilings $L \in \{4,6\}$ lowers MSE on Gaussian and near-Gaussian blocks. Yet the \emph{exact} minimax ceiling on the actual discrete $\EfMt$ and $\UE$ hardware scale lattices, and how to combine MSE-adaptive candidate pools with a formal worst-case $\ell_\infty$ guarantee, had not been formally certified.
   \item \textbf{Coherence rotations:} \emph{Quartet}~\cite{quartet_2025} and related FP4 recipes apply blockwise randomized Walsh--Hadamard transforms ($H_{16}$ or $H_{32}$) to suppress outlier spikes before quantization.
   \item \textbf{Gradient SNR threshold and stochastic rounding:} \emph{FP4 All the Way}~\cite{fp4_all_the_way_2025} reported an empirical training-stability threshold near $|g|/\sigma_q \approx \sqrt{3}$ under stochastic rounding (SR), while deterministic RNE stalls when small gradients fall into the $\EtM$ zero-rounding zone.
 \end{itemize}
 
-\paragraph{Contributions and Scope Discipline.}
-Rather than relying on floating-point approximations or informal heuristics, we establish the exact algebraic, discrete-lattice, and optimization-theoretic foundations of $\NVFP$ and $\MXFP$ inside Lean~4.37.0's pure kernel (\texttt{Fp4Cert}, zero Mathlib dependencies). To maintain strict auditability, we separate three layers throughout the paper:
+\paragraph{Contributions and Strict Layer Separation.}
+To maintain complete referee auditability, we strictly separate three verification layers throughout this work (summarized in Table~\ref{tab:lean_map}):
 \begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
-  \item \textbf{Pure-kernel Lean~4 proofs} (Sections~\ref{sec:formats}--\ref{sec:snr}; summarized in Table~\ref{tab:lean_map}): 168 public theorems across five modules, every one audited via \texttt{\#print axioms} in \lid{Fp4Cert/Audit.lean} (52 completely axiom-free constructive kernel proofs; 116 using only subsets of \lid{propext}, \lid{Classical.choice}, and \lid{Quot.sound}).
-  \item \textbf{Independent zero-float certificate verifiers} (Section~\ref{sec:verifiers}): standalone pure ISO~C99 (\lid{-std=c99 -pedantic-errors -Werror}, zero \lid{\_\_int128}, zero floats) and Python \lid{fractions.Fraction} checkers plus 8 negative tamper-rejection tests.
-  \item \textbf{Controlled empirical and Blackwell GPU validation} (Section~\ref{sec:experiments}): deterministic NumPy FP4 emulation across five distributions, Monte Carlo verification of the $\sqrt{3}$ SNR sign flip and dead-zone dynamics, a 3-block outlier-channel residual training benchmark (3 pinned seeds), and a pinned-revision FineWeb-10B 53.02M-parameter Modern GPT pretraining and real-tensor SQNR audit on an NVIDIA RTX PRO 6000 Blackwell GPU (183.5M total tokens trained across 7 configurations). We explicitly do \emph{not} claim multi-billion-parameter LLM pretraining results.
+  \item \textbf{Pure-kernel Lean~4 proofs} (Sections~\ref{sec:formats}--\ref{sec:snr}): 181/181 public theorems across five modules in \texttt{Fp4Cert} (Lean~4.37.0, zero Mathlib), with exact theorem-name set equality verified in CI against \lid{Fp4Cert/Audit.lean} (52 completely axiom-free proofs; 129 using only subsets of \lid{propext}, \lid{Classical.choice}, and \lid{Quot.sound}).
+  \item \textbf{Independent JSON-validating zero-float verifiers} (Section~\ref{sec:verifiers}): standalone pure ISO~C99 (\lid{-std=c99 -pedantic-errors -Werror}, zero \lid{\_\_int128}, zero floats) and strict-integer Python \lid{fractions.Fraction} checkers that both directly parse and validate \lid{data/fp4\_minimax\_certificates.json}, backed by 14 dual negative tamper-rejection tests.
+  \item \textbf{Controlled empirical emulation} (Section~\ref{sec:experiments}): deterministic NumPy FP4 emulation (exact NVIDIA tie-to-even $\EfMt$ rounding, genuine FP32 baseline, identical shared minibatches across configurations), Monte Carlo verification of the $\sqrt{3}$ sign flip and dead-zone dynamics, and a single-seed pinned-revision FineWeb-10B 53.02M-parameter Modern GPT numerical FP4 emulation study using BF16 GEMMs on an NVIDIA RTX PRO 6000 Blackwell GPU. We explicitly do \emph{not} claim native Blackwell FP4 Tensor Core GEMM throughput or multi-billion-parameter LLM pretraining results.
 \end{enumerate}
 
 \section{Exact Hardware Formats and Pointwise $\EtM$ Supremum Bridge}\label{sec:formats}
@@ -134,15 +134,15 @@ Over any ordered field $K$:
 \end{enumerate}
 \end{theorem}
 
-\section{Exact Continuous and Hardware Minimax Scaling Theorems}\label{sec:minimax}
+\section{Exact Continuous, Hardware Minimax, and Guarded Selector Theorems}\label{sec:minimax}
 
 Theorem~\ref{thm:formats} reduces worst-case blockwise $\ell_\infty$ quantization error to minimizing $\varphi_{\EtM}(L)$ over the effective ceiling $L = M/s$ reachable by the hardware scale lattice. Figure~\ref{fig:minimax} displays the exact piecewise function $\varphi_{\EtM}(L)$ together with all hardware windows and baselines.
 
 \begin{theorem}[Exact Continuous $\EtM$ Minimax]\label{thm:cont_minimax}
 Over any ordered field $K$:
 \begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
-  \item (\texttt{continuous\_e2m1\_minimax\_lower}) For every $L > 0$, $\varphi_{\EtM}(L) \ge \frac{1}{9}$.
-  \item (\texttt{continuous\_e2m1\_minimax\_unique}) Equality $\varphi_{\EtM}(L) = \frac{1}{9}$ holds if and only if $L = \frac{9}{4}$ or $L = \frac{9}{2}$.
+  \item (\lid{continuous\_e2m1\_minimax\_lower}) For every $L > 0$, $\varphi_{\EtM}(L) \ge \frac{1}{9}$.
+  \item (\lid{continuous\_e2m1\_minimax\_unique}) Equality $\varphi_{\EtM}(L) = \frac{1}{9}$ holds if and only if $L = \frac{9}{4}$ or $L = \frac{9}{2}$.
 \end{enumerate}
 \end{theorem}
 
@@ -151,7 +151,7 @@ Remarkably, the continuous optimum $L^* = 9/2 = 4.5$ lies strictly between the t
 \begin{figure}[t]
   \centering
   \includegraphics[width=0.96\linewidth]{fig1_minimax_landscape.pdf}
-  \caption{Exact worst-case relative $\ell_\infty$ quantization error $\varphi_{\EtM}(L)$ across effective ceilings $L = M/s$. Shaded regions depict the exact Blackwell $\NVFP$ ($\EfMt$) minimax window $[73/18, 73/16]$ achieving $9/73$, the optimal $\MXFP$ ($\UE$) octave $[5/2, 5]$ achieving $1/5$, and the OCP $\MXFP$ v1.0 octave $[4, 8)$ reaching $1/4$.}
+  \caption{Exact worst-case relative $\ell_\infty$ quantization error $\varphi_{\EtM}(L)$ across effective ceilings $L = M/s$. Shaded regions depict the exact Blackwell $\NVFP$ ($\EfMt$) minimax window $[73/18, 73/16]$ achieving $9/73$, the optimal $\MXFP$ ($\UE$) octave $[5/2, 5]$ achieving $1/5$, and the OCP $\MXFP$ v1.0 octave $[4, 8)$ with supremum $1/4$.}
   \label{fig:minimax}
 \end{figure}
 
@@ -175,41 +175,45 @@ Over any ordered field $K$:
 \end{enumerate}
 \end{theorem}
 
-\begin{theorem}[Exact OCP $\MXFP$ ($\UE$) Hardware Minimax and Covering]\label{thm:mxfp4_minimax}
+\begin{theorem}[Exact OCP $\MXFP$ ($\UE$) Hardware Minimax, Covering, and OCP v1.0 Supremum]\label{thm:mxfp4_minimax}
 Over any ordered field $K$:
 \begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
   \item \textbf{Optimal Octave Upper Bound} (\lid{ue8m0\_optimal\_octave\_upper}): Whenever $L \in [5/2, 5]$, $\varphi_{\EtM}(L) \le 1/5$.
   \item \textbf{End-to-End Hardware Covering} (\lid{ue8m0\_normal\_peak\_admits\_optimal\_octave}): For every peak $M \in \bigl[\frac{5}{2}\,s_{\UE}(0),\, 5\,s_{\UE}(254)\bigr]$, there exists a hardware code $c \in \{0,\dots,254\}$ such that $5/2 \le M/s_{\UE}(c) \le 5$, $\varphi_{\EtM}(M/s_{\UE}(c)) \le 1/5$, and every $|x| \le M$ satisfies $|s_{\UE}(c)\,Q_{\EtM}(x/s_{\UE}(c)) - x| \le \frac{1}{5}M$.
   \item \textbf{Exhaustive 255-Scale Lower Bound} (\lid{ue8m0\_255\_scales\_lower\_bound}): At witness peak $M^* = 5$, \emph{every} finite $\UE$ scale code $c \in \{0,\dots,254\}$ satisfies $\varphi_{\EtM}(5/s_{\UE}(c)) \ge 1/5$, with exact equality at the three scales $s \in \{1, 2, 4\}$ ($c \in \{127, 128, 129\}$).
-  \item \textbf{Strict Suboptimality of OCP $\MXFP$ v1.0} (\lid{ocp\_mxfp4\_v1\_exceeds\_minimax}): The OCP MX v1.0 rule ($\mathrm{emax\_elem}=2$, placing $L \in [4,8)$) reaches $\varphi_{\EtM}(79/10) = 19/79 > 1/5$ and has supremum $\sup_{L \in [4,8)} \varphi_{\EtM}(L) = 1/4$.
+  \item \textbf{Exact OCP $\MXFP$ v1.0 Supremum $1/4$} (\lid{ocp\_mxfp4\_v1\_upper\_lt\_1\_4}, \lid{ocp\_mxfp4\_v1\_approaches\_1\_4}, \lid{ocp\_mxfp4\_v1\_exceeds\_minimax}): On the OCP MX v1.0 operating octave $[4, 8)$ ($\mathrm{emax\_elem}=2$), every $L \in [4,8)$ satisfies $\varphi_{\EtM}(L) < 1/4$, and for every $\varepsilon > 0$ in $K$ there exists $L \in [4,8)$ with $1/4 - \varepsilon < \varphi_{\EtM}(L)$ (explicitly $\varphi_{\EtM}(79/10) = 19/79 > 1/5$), certifying $\sup_{L \in [4,8)} \varphi_{\EtM}(L) = 1/4$ without requiring an Archimedean axiom.
 \end{enumerate}
 \end{theorem}
 
-\begin{theorem}[Strict Worst-Case Hierarchy and Exact Squared-Error Gain Ratios]\label{thm:hierarchy}
-Over any ordered field $K$ (\lid{fp4\_minimax\_strict\_hierarchy}, \lid{fp4\_exact\_mse\_gain\_ratios}):
-\begin{equation}\label{eq:hierarchy}
-  \frac{1}{9} < \frac{9}{73} < \frac{1}{8} < \frac{9}{68} < \frac{9}{64} < \frac{1}{6} < \frac{3}{17} < \frac{3}{16} < \frac{1}{5} < \frac{1}{4}.
-\end{equation}
-Table~\ref{tab:hierarchy} records the corresponding exact worst-case squared-error ratios relative to Blackwell $\NVFP$ hardware minimax ($9/73$).
+\begin{theorem}[Exact Operating-Window Bounds, Strict Hierarchy, and Worst-Case $\ell_\infty^2$ Ratios]\label{thm:hierarchy}
+Over any ordered field $K$:
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Exact Baseline Window Bounds and Attainment:} Because the worst normal $\EfMt$ adjacent step ratio is $9/8$ (midpoint ratio $17/16$), rounding $M/L_0$ to nearest normal $\EfMt$ maps $L = M/s$ into $\bigl[\frac{17}{18}L_0,\, \frac{17}{16}L_0\bigr]$, while $\mathrm{ceil}_{\EfMt}(M/L_0)$ maps $L$ into $\bigl[\frac{8}{9}L_0,\, L_0\bigr]$. We certify exact upper bounds and left-endpoint attainment for every baseline in Table~\ref{tab:hierarchy}: $\varphi_{\EtM}(4) = 1/8$ (\lid{continuous\_max4\_exact}), $\varphi_{\EtM}(6) = 1/6$ (\lid{continuous\_max6\_exact}), $\max_{[34/9,\,17/4]} \varphi_{\EtM} = 9/68$ (\lid{nvfp4\_rne\_max4\_window\_exact}), $\max_{[32/9,\,4]} \varphi_{\EtM} = 9/64$ (\lid{nvfp4\_ceil\_max4\_window\_exact}), $\max_{[17/3,\,51/8]} \varphi_{\EtM} = 3/17$ (\lid{nvfp4\_rne\_max6\_window\_exact}), and $\max_{[16/3,\,6]} \varphi_{\EtM} = 3/16$ (\lid{nvfp4\_ceil\_max6\_window\_exact}).
+  \item \textbf{Strict Ordering and Squared $\ell_\infty$ Ratios} (\lid{fp4\_minimax\_strict\_hierarchy}, \lid{fp4\_exact\_mse\_gain\_ratios}):
+  \begin{equation}\label{eq:hierarchy}
+    \frac{1}{9} < \frac{9}{73} < \frac{1}{8} < \frac{9}{68} < \frac{9}{64} < \frac{1}{6} < \frac{3}{17} < \frac{3}{16} < \frac{1}{5} < \frac{1}{4}.
+  \end{equation}
+\end{enumerate}
+Table~\ref{tab:hierarchy} lists the corresponding exact \emph{worst-case squared $\ell_\infty$ error ratios} $\varphi_{\max}^2 / (9/73)^2$. We emphasize that these ratios compare worst-case $\ell_\infty^2$ envelopes over adversarial blocks, and do \emph{not} imply an equal reduction in average-case distributional MSE or neural training loss.
 \end{theorem}
 
 \begin{table}[t]
   \centering
-  \caption{Exact certified worst-case relative $\ell_\infty$ bounds and squared-error ($\ell_\infty^2$) gain ratios of hardware FP4 scaling rules over any ordered field $K$.}
+  \caption{Exact Lean-certified operating windows, worst-case relative $\ell_\infty$ bounds $\varphi_{\max}$, and worst-case squared $\ell_\infty$ error ratios $\varphi_{\max}^2 / (9/73)^2$ over any ordered field $K$.}
   \label{tab:hierarchy}
   \footnotesize
-  \setlength{\tabcolsep}{4pt}
+  \setlength{\tabcolsep}{3pt}
   \begin{tabular}{@{}llccc@{}}
     \toprule
-    Scaling Rule / Format & Operating Window $L = M/s$ & Exact $\varphi_{\max}$ & Decimal & $\varphi_{\max}^2 / (9/73)^2$ \\
+    Scaling Rule / Format & Window $L = M/s$ & $\varphi_{\max}$ & Decimal & $\varphi_{\max}^2 / (9/73)^2$ \\
     \midrule
     Continuous $\EtM$ Minimax & $L^* \in \{9/4, 9/2\}$ & $1/9$ & $0.11111$ & --- \\
     \textbf{Blackwell $\NVFP$ Minimax (ours)} & $\mathbf{[73/18, 73/16]}$ ($\mathrm{ceil}_{\EfMt}$) & $\mathbf{9/73}$ & $\mathbf{0.12329}$ & $\mathbf{1.000\times}$ \\
     Continuous Max-4 & $L = 4$ & $1/8$ & $0.12500$ & $5329/5184 \approx 1.028\times$ \\
-    $\NVFP$ 4/6 RNE-4~\cite{four_over_six_2025} & $[32/9, 68/16]$ (RNE) & $9/68$ & $0.13235$ & $5329/4624 \approx 1.153\times$ \\
+    $\NVFP$ 4/6 RNE-4~\cite{four_over_six_2025} & $[34/9, 17/4]$ (RNE) & $9/68$ & $0.13235$ & $5329/4624 \approx 1.153\times$ \\
     $\NVFP$ Ceil-4 & $[32/9, 4]$ (ceil) & $9/64$ & $0.14063$ & $5329/4096 \approx 1.301\times$ \\
     Continuous Max-6 & $L = 6$ & $1/6$ & $0.16667$ & $5329/2916 \approx 1.828\times$ \\
-    Standard $\NVFP$ RNE-6~\cite{nvidia_nvfp4_2025} & $[16/3, 68/10.67]$ (RNE) & $3/17$ & $0.17647$ & $5329/2601 \approx 2.049\times$ \\
+    Standard $\NVFP$ RNE-6~\cite{nvidia_nvfp4_2025} & $[17/3, 51/8]$ (RNE) & $3/17$ & $0.17647$ & $5329/2601 \approx 2.049\times$ \\
     Standard $\NVFP$ Ceil-6 & $[16/3, 6]$ (ceil) & $3/16$ & $0.18750$ & $5329/2304 \approx 2.313\times$ \\
     \textbf{Optimal $\MXFP$ Minimax (ours)} & $\mathbf{[5/2, 5]}$ ($\mathrm{ceil}_{\UE}$) & $\mathbf{1/5}$ & $\mathbf{0.20000}$ & $5329/2025 \approx 2.632\times$ \\
     OCP $\MXFP$ v1.0 ($\mathrm{emax}=2$)~\cite{ocp_mx_v1} & $[4, 8)$ (floor) & $1/4$ & $0.25000$ & $5329/1296 \approx 4.112\times$ \\
@@ -217,9 +221,28 @@ Table~\ref{tab:hierarchy} records the corresponding exact worst-case squared-err
   \end{tabular}
 \end{table}
 
-\begin{remark}[Bridging Worst-Case $\ell_\infty$ and Average-Case MSE via \texttt{QuadAnchor}]
-While $s = \mathrm{ceil}_{\EfMt}(M/(73/16))$ is uniquely minimax-optimal in $\ell_\infty$, average-case MSE on light-tailed Gaussian blocks can occasionally benefit from allowing mild peak clipping ($L=7$) or exploiting finer inner binades ($L=4, 6$). Selecting the minimum-MSE block scale among the four hardware anchors $\{4\text{ RNE},\; (73/16)\text{ ceil},\; 6\text{ RNE},\; 7\text{ RNE}\}$ (which we term \texttt{NVFP4-QuadAnchor}) preserves the certified $9/73$ minimax candidate in its search set (ensuring worst-case $\ell_\infty$ optimality under $\ell_\infty$ selection) while strictly dominating both standard $\NVFP$ Max-6 ($\{6\}$) and 4/6 ($\{4,6\}$) in blockwise forward RNE MSE. As we uncover in Section~\ref{sec:experiments}, however, backward stochastic rounding requires restricting candidate anchors to non-clipping ceilings ($L \le 6$) chosen \emph{deterministically} prior to drawing SR randomness.
-\end{remark}
+\paragraph{Formalizing the $\ell_\infty$-Guarded \texttt{QuadAnchor} Selector.}
+While $s^* = \mathrm{ceil}_{\EfMt}(M/(73/16))$ is uniquely minimax-optimal in $\ell_\infty$, average-case MSE on light-tailed blocks often improves when a block scale from $\{4\text{ RNE},\; (73/16)\text{ ceil},\; 6\text{ RNE},\; 7\text{ RNE}\}$ is chosen. Crucially, merely including $s^*$ inside an \emph{unconstrained} MSE candidate pool does \emph{not} preserve the $9/73$ worst-case guarantee: a candidate with lower MSE (such as $L=7$) can violate $9/73$ on the peak coordinate. We therefore define the $\ell_\infty$-guarded selector \lid{selectGuardedScale} in \texttt{Fp4Cert/MinimaxScaling.lean}, which initializes at the certified minimax scale $s^*$ and accepts any candidate $s \in \mathrm{cands}$ if and only if both $\max_{x \in \mathbf{x}} |s\,Q_{\EtM}(x/s)-x| \le \frac{9}{73}M$ and its sum of squared errors $\mathrm{SSE}(s,\mathbf{x}) := \sum_{x \in \mathbf{x}}(s\,Q_{\EtM}(x/s)-x)^2$ is strictly smaller than the current best.
+
+\begin{theorem}[Soundness, MSE Dominance, and Guard Necessity of \texttt{QuadAnchor}]\label{thm:guarded_quad}
+Over any ordered field $K$:
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Soundness and Constrained MSE Optimality} (\lid{quad\_anchor\_guarded\_selector\_sound}): For every block $\mathbf{x} \in K^B$ whose peak $M \in [73/1152,\, 2044]$ lies in the normal $\EfMt$ domain ($\forall x \in \mathbf{x},\, |x| \le M$) and every finite candidate list $\mathrm{cands} \subset K$, there exists a hardware code $c^* \in \{8,\dots,126\}$ ($s^* = s_{\EfMt}(c^*)$) such that $s_{\mathrm{sel}} := \mathrm{selectGuardedScale}\bigl(\tfrac{9}{73}M, s^*, \mathbf{x}, \mathrm{cands}\bigr)$ satisfies:
+  \begin{enumerate}[leftmargin=1.5em,itemsep=1pt,label=(\alph*)]
+    \item $s_{\mathrm{sel}} = s^*$ or $s_{\mathrm{sel}} \in \mathrm{cands}$ (hardware pool membership);
+    \item $\max_{x \in \mathbf{x}} |s_{\mathrm{sel}}\,Q_{\EtM}(x/s_{\mathrm{sel}}) - x| \le \frac{9}{73}M$ (certified worst-case $\ell_\infty$ guarantee);
+    \item $\mathrm{SSE}(s_{\mathrm{sel}}, \mathbf{x}) \le \mathrm{SSE}(s^*, \mathbf{x})$, and $\mathrm{SSE}(s_{\mathrm{sel}}, \mathbf{x}) \le \mathrm{SSE}(s, \mathbf{x})$ for every $s \in \mathrm{cands}$ satisfying $\max_{x \in \mathbf{x}}|s\,Q_{\EtM}(x/s)-x| \le \frac{9}{73}M$.
+  \end{enumerate}
+  \item \textbf{Formal Counterexample Proving Guard Necessity} (\lid{quad\_anchor\_guard\_necessary\_witness}): On the 16-element normal-domain block $\mathbf{x} = (7, 3, 3, \dots, 3)$ ($M=7$) with hardware scales $s_{\mathrm{clip}} = s_{\EfMt}(56) = 1$ (anchor $L=7$) and $s_{\mathrm{mm}} = s_{\EfMt}(61) = 13/8$ (minimax $\mathrm{ceil}_{\EfMt}(7/(73/16))$):
+  \begin{itemize}[leftmargin=1.2em,itemsep=1pt]
+    \item Unconstrained MSE strictly prefers $s_{\mathrm{clip}}$: $\mathrm{SSE}(1, \mathbf{x}) = 1 < \frac{19}{16} = \mathrm{SSE}(13/8, \mathbf{x})$ (MSE $1/16$ vs.\ $19/256$);
+    \item Yet $s_{\mathrm{clip}}$ strictly violates the $9/73$ bound: $\max|1\cdot Q_{\EtM}(x)-x| = 1 > \frac{63}{73} = \frac{9}{73}\cdot 7$ (relative error $1/7 \approx 14.29\%$ vs.\ $9/73 \approx 12.33\%$);
+    \item The guarded selector \lid{selectGuardedScale} rejects $s_{\mathrm{clip}}$, selects $s_{\mathrm{mm}} = 13/8$, and achieves $\max|s_{\mathrm{mm}} Q_{\EtM}(x/s_{\mathrm{mm}}) - x| = 1/2 \le \frac{63}{73}$ (relative error $1/14 \approx 7.14\%$).
+  \end{itemize}
+\end{enumerate}
+\end{theorem}
+
+In floating-point implementations, we evaluate the guard in cross-multiplied form $73 \cdot \max_i |q_i - x_i| \le 9 M$ (avoiding division-by-73 rounding slack) initialized from the certified minimax candidate $s^*$, which also serves as a clean deterministic fallback if a block falls below the normal-domain threshold $M_{\mathrm{norm}} < 73/1152$. When randomized Walsh--Hadamard rotations are enabled (\texttt{QuadAnchor + $H_{16}$}), Theorem~\ref{thm:guarded_quad} applies in the rotated quantization basis prior to inverse rotation.
 
 \section{Exact Walsh--Hadamard Coherence and Universal Moment Identities}\label{sec:hadamard}
 
@@ -243,17 +266,13 @@ For \emph{every} dimension $B \in \N$ and \emph{every} vector $x = (x_0,\dots,x_
 \end{align}
 \end{theorem}
 
-Identity~\eqref{eq:m4} immediately explains why randomized Walsh--Hadamard rotations stabilize FP4 training across arbitrary outlier spectra: for any nonzero vector $x$, the rotated coordinate kurtosis satisfies
-\[
-  \frac{\E_\sigma[(y_i)^4]}{(\E_\sigma[y_i^2])^2} = 3 - 2\,\frac{\|x\|_4^4}{\|x\|_2^4} < 3,
-\]
-strictly \emph{sub-Gaussian} (platykurtic) for every input vector $x$---with the sharpest kurtosis reduction ($\text{kurtosis} = 1$) precisely on pure single-coordinate spikes ($\|x\|_4^4 = \|x\|_2^4$).
+Identity~\eqref{eq:m4} explains why randomized Walsh--Hadamard rotations stabilize FP4 training across arbitrary outlier spectra: for any nonzero vector $x$, the rotated coordinate kurtosis satisfies $\E_\sigma[y_i^4]/(\E_\sigma[y_i^2])^2 = 3 - 2\|x\|_4^4/\|x\|_2^4 < 3$, strictly \emph{sub-Gaussian} (platykurtic), with the sharpest reduction ($\text{kurtosis} = 1$) on pure single-coordinate spikes.
 
 \section{Exact Stochastic-Rounding Variance, Zero-Gap $\sqrt{3}$ SNR Threshold, and Dead-Zone Stall}\label{sec:snr}
 
 In \texttt{Fp4Cert/NoiseThreshold.lean}, we analyze both stochastic rounding (SR) and deterministic RNE in nonconvex smooth optimization over an arbitrary ordered field $K$.
 
-\begin{theorem}[Exact SR Unbiasedness, Variance, and $16/9$ Scaling Variance Ratio]\label{thm:sr_basic}
+\begin{theorem}[Exact SR Unbiasedness, $\EtM$ Bracket Variances, and $16/9$ Ratio]\label{thm:sr_basic}
 For any interval endpoints $a < b$ and $x \in [a,b]$ with $p = (x-a)/(b-a)$:
 \begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
   \item (\lid{srProb\_bounds}, \lid{sr\_unbiased\_exact}) $0 \le p \le 1$ and $(1-p)a + p b = x$.
@@ -262,11 +281,16 @@ For any interval endpoints $a < b$ and $x \in [a,b]$ with $p = (x-a)/(b-a)$:
     (1-p)(a-x)^2 + p(b-x)^2 = (x-a)(b-x) \le \frac{(b-a)^2}{4},
   \]
   attained with exact equality at the midpoint $x = (a+b)/2$.
-  \item (\lid{e2m1\_sr\_variance\_max6\_over\_max4}) For a block with peak $M > 0$, max-6 scaling ($s = M/6$, largest grid step $2s$) incurs worst-case SR variance $(2s)^2/4 = M^2/36$, whereas max-4 scaling ($s = M/4$, largest grid step $s$, zero clipping) incurs $s^2/4 = M^2/64$, yielding an exact variance reduction ratio of $\mathbf{16/9}$.
+  \item (\lid{e2m1\_sr\_variance\_exact\_max4\_max6}, \lid{e2m1\_sr\_variance\_max6\_over\_max4}) Evaluating the exact seven-bracket $\EtM$ SR variance \lid{e2m1SrVarPos} on every coordinate $x \in [0, M]$ ($M > 0$) proves:
+  \begin{itemize}[leftmargin=1.2em,itemsep=1pt]
+    \item Under non-clipping max-4 scaling ($s = M/4$), $\mathrm{Var}_{\mathrm{SR}}(x) \le M^2/64$, attained identically at $x = \frac{7}{8}M$ ($t = 7/2$, midpoint of $[3,4]$);
+    \item Under non-clipping max-6 scaling ($s = M/6$), $\mathrm{Var}_{\mathrm{SR}}(x) \le M^2/36$, attained identically at $x = \frac{5}{6}M$ ($t = 5$, midpoint of $[4,6]$);
+    \item Their exact worst-case SR variance ratio equals $(M^2/36)/(M^2/64) = \mathbf{16/9}$.
+  \end{itemize}
 \end{enumerate}
 \end{theorem}
 
-Now let $S = (f,g)$ be any $L$-smooth 1D objective over $K$ satisfying the descent lemma $f(y) \le f(x) + g(x)(y-x) + \frac{L}{2}(y-x)^2$ for all $x,y \in K$ (non-vacuously inhabited by the exact quadratic \texttt{quadSmooth1D} $f(x) = \frac{L}{2}x^2$, $g(x)=Lx$), and let $N = (p, e_1, e_2, \sigma_q^2)$ be any two-point unbiased SR noise distribution satisfying $0 \le p \le 1$, $(1-p)e_1 + p e_2 = 0$, and $(1-p)e_1^2 + p e_2^2 = \sigma_q^2$ (non-vacuously inhabited by symmetric Rademacher noise \texttt{rademacherNoise} $\pm \sigma$). Define the expected single-step decrease $\E[\Delta f(x;\eta)] := (1-p)(f(x)-f(x-\eta(g(x)+e_1))) + p(f(x)-f(x-\eta(g(x)+e_2)))$.
+Now let $S = (f,g)$ be any $L$-smooth 1D objective over $K$ satisfying $f(y) \le f(x) + g(x)(y-x) + \frac{L}{2}(y-x)^2$ (non-vacuously inhabited by the exact quadratic \lid{quadSmooth1D} $f(x) = \frac{L}{2}x^2$, $g(x)=Lx$), and let $N = (p, e_1, e_2, \sigma_q^2)$ be any two-point unbiased SR noise distribution with $0 \le p \le 1$, $(1-p)e_1 + p e_2 = 0$, and $(1-p)e_1^2 + p e_2^2 = \sigma_q^2$ (inhabited by \lid{rademacherNoise} $\pm \sigma$). Define $\E[\Delta f(x;\eta)] := (1-p)(f(x)-f(x-\eta(g(x)+e_1))) + p(f(x)-f(x-\eta(g(x)+e_2)))$.
 
 \begin{theorem}[Zero-Gap Parametric SNR Descent Threshold and $\sqrt{3}$ Origin]\label{thm:snr}
 Let $L > 0$ and $\eta = \alpha / L$:
@@ -275,82 +299,79 @@ Let $L > 0$ and $\eta = \alpha / L$:
   \begin{equation}\label{eq:descent_lb}
     \E[\Delta f(x;\alpha/L)] \ge \frac{\alpha}{2L}\Bigl((2-\alpha)\,g(x)^2 - \alpha\,\sigma_q^2\Bigr).
   \end{equation}
-  \item \textbf{Zero-Gap Quadratic Equality} (\lid{sr\_parametric\_descent\_zero\_gap\_quad}): On the concrete $L$-smooth quadratic $f(x) = \frac{L}{2}x^2$, equality holds in~\eqref{eq:descent_lb} identically. Hence for any $\alpha \in (0,2)$, expected loss strictly decreases if and only if
-  \[
-    g(x)^2 > \frac{\alpha}{2-\alpha}\,\sigma_q^2 \qquad \Longleftrightarrow \qquad \frac{|g(x)|}{\sigma_q} > \sqrt{\frac{\alpha}{2-\alpha}}.
-  \]
-  \item \textbf{Exact Origin of the $\sqrt{3}$ Threshold} (\lid{sqrt3\_exact\_threshold\_at\_alpha\_3\_2}): At $\alpha = 3/2$ (an aggressive but standard nonconvex step size $\eta = \frac{3}{2L}$), the squared threshold equals $\frac{3/2}{2 - 3/2} = 3$ identically, and on $f(x) = \frac{L}{2}x^2$,
-  \[
-    \E\bigl[\Delta f(x; \tfrac{3}{2L})\bigr] = \frac{3}{8L}\bigl((Lx)^2 - 3\,\sigma_q^2\bigr).
-  \]
-  Thus the widely observed $\sqrt{3}$ gradient-to-noise barrier~\cite{fp4_all_the_way_2025} is an exact algebraic consequence of fixed over-relaxation $\alpha = 3/2$, rather than an intrinsic barrier of stochastic rounding.
-  \item \textbf{Unconditional Strict Descent via Adaptive Step Size} (\lid{sr\_optimal\_stepsize\_strict\_descent}): Setting $\eta^* = \frac{1}{L}\frac{g(x)^2}{g(x)^2 + \sigma_q^2}$ yields strict expected descent
-  \[
-    \E[\Delta f(x; \eta^*)] \ge \frac{1}{2L}\,\frac{g(x)^4}{g(x)^2 + \sigma_q^2} > 0
-  \]
-  for \emph{every} nonzero gradient $g(x) \ne 0$ and \emph{any} noise level $\sigma_q^2 \ge 0$.
-  \item \textbf{Irreversible Deterministic $\EtM$ Dead-Zone Stall} (\lid{deterministic\_e2m1\_deadzone\_stall}): Conversely, under deterministic $\EtM$ RNE with any scale $s > 0$, whenever $|g| \le s/4$, we have $s \cdot Q_{\EtM}(g/s) = 0$ and $x - \eta (s \cdot Q_{\EtM}(g/s)) = x$ for \emph{every} $\eta \in K$: no learning-rate schedule can rescue deterministic RNE once gradients enter the dead zone.
+  \item \textbf{Zero-Gap Quadratic Equality} (\lid{sr\_parametric\_descent\_zero\_gap\_quad}): On $f(x) = \frac{L}{2}x^2$, equality holds in~\eqref{eq:descent_lb} identically. Hence for any $\alpha \in (0,2)$, expected loss strictly decreases if and only if $g(x)^2 > \frac{\alpha}{2-\alpha}\,\sigma_q^2$.
+  \item \textbf{Exact Origin of the $\sqrt{3}$ Threshold} (\lid{sqrt3\_exact\_threshold\_at\_alpha\_3\_2}): At $\alpha = 3/2$, the squared threshold equals $\frac{3/2}{2 - 3/2} = 3$ identically, and on $f(x) = \frac{L}{2}x^2$, $\E\bigl[\Delta f(x; \tfrac{3}{2L})\bigr] = \frac{3}{8L}\bigl((Lx)^2 - 3\,\sigma_q^2\bigr)$. Thus the empirical $\sqrt{3}$ gradient-to-noise barrier~\cite{fp4_all_the_way_2025} is an exact algebraic consequence of fixed over-relaxation $\alpha = 3/2$.
+  \item \textbf{Unconditional Strict Descent via Adaptive Step Size} (\lid{sr\_optimal\_stepsize\_strict\_descent}): Setting $\eta^* = \frac{1}{L}\frac{g(x)^2}{g(x)^2 + \sigma_q^2}$ yields strict expected descent $\E[\Delta f(x; \eta^*)] \ge \frac{1}{2L}\,\frac{g(x)^4}{g(x)^2 + \sigma_q^2} > 0$ for every $g(x) \ne 0$ and any $\sigma_q^2 \ge 0$.
+  \item \textbf{Irreversible Deterministic $\EtM$ Dead-Zone Stall} (\lid{deterministic\_e2m1\_deadzone\_stall}): Conversely, under deterministic $\EtM$ RNE with any scale $s > 0$, whenever $|g| \le s/4$, we have $s \cdot Q_{\EtM}(g/s) = 0$ and $x - \eta (s \cdot Q_{\EtM}(g/s)) = x$ for every $\eta \in K$.
 \end{enumerate}
 \end{theorem}
 
 \section{Pure-Kernel Audit and Independent Zero-Float Verifiers}\label{sec:verifiers}
 
-Table~\ref{tab:lean_map} maps every headline result in Sections~\ref{sec:formats}--\ref{sec:snr} directly to its Lean~4.37.0 theorem identifier. Compiling \texttt{Fp4Cert} with \texttt{lake build} succeeds with zero errors and zero warnings, and running \texttt{lake env lean Fp4Cert/Audit.lean} executes \texttt{\#print axioms} on all \textbf{168/168} public theorems across all five modules (\texttt{OrderedField}: 117, \texttt{Fp4Formats}: 13, \texttt{MinimaxScaling}: 14, \texttt{HadamardCoherence}: 14, \texttt{NoiseThreshold}: 10): 52 theorems are completely axiom-free, and 116 use only subsets of $\{\texttt{propext}, \texttt{Classical.choice}, \texttt{Quot.sound}\}$. Zero theorems depend on \texttt{sorryAx}, \texttt{Lean.ofReduceBool}, or \texttt{Lean.trustCompiler}.
+Table~\ref{tab:lean_map} separates what is machine-checked inside Lean~4's kernel from what is verified independently in exact rational arithmetic and what is evaluated empirically. Compiling \texttt{Fp4Cert} with \texttt{lake build} succeeds with zero errors and zero warnings; CI runs \texttt{lake env lean Fp4Cert/Audit.lean} and verifies exact theorem-name set equality across all \textbf{181/181} public theorems (\texttt{OrderedField}: 117, \texttt{Fp4Formats}: 13, \texttt{MinimaxScaling}: 26, \texttt{HadamardCoherence}: 14, \texttt{NoiseThreshold}: 11): 52 are completely axiom-free, 129 use only subsets of $\{\texttt{propext}, \texttt{Classical.choice}, \texttt{Quot.sound}\}$, and zero depend on \texttt{sorryAx}, \texttt{Lean.ofReduceBool}, or \texttt{Lean.trustCompiler}.
 
 \begin{table}[t]
   \centering
-  \caption{Exact theorem-to-Lean correspondence for \texttt{Fp4Cert} (Lean~4.37.0, zero Mathlib, 168/168 public theorems axiom-audited).}
+  \caption{Verification boundary map for \texttt{Fp4Cert} (v1.1.0): exact separation of pure-kernel Lean~4.37.0 theorems (181/181 audited), independent JSON-validating zero-float verifiers, and empirical emulations.}
   \label{tab:lean_map}
   \footnotesize
-  \begin{tabular}{@{}ll>{\raggedright\arraybackslash}p{8.8cm}@{}}
+  \begin{tabular}{@{}ll>{\raggedright\arraybackslash}p{8.4cm}@{}}
     \toprule
-    Result & Lean Module & Formal Lean Theorem Identifier(s) \\
+    Result / Artifact & Verification Layer & Formal Theorem Identifier(s) / Executable Check \\
     \midrule
-    Thm.~\ref{thm:formats}(1--2) & \texttt{Fp4Formats} & \lid{qE2M1Pos\_error\_le\_maxDist}, \lid{qE2M1Pos\_error\_attains\_maxDist}, \lid{qE2M1\_scaled\_block\_bound} \\
-    Thm.~\ref{thm:formats}(3) & \texttt{Fp4Formats} & \lid{e4m3fn\_adjacent\_ratio\_le\_9\_8}, \lid{ue8m0\_adjacent\_ratio\_eq\_2} \\
-    Thm.~\ref{thm:cont_minimax} & \texttt{MinimaxScaling} & \lid{continuous\_e2m1\_minimax\_lower}, \lid{continuous\_e2m1\_minimax\_unique} \\
-    Thm.~\ref{thm:nvfp4_minimax} & \texttt{MinimaxScaling} & \lid{e4m3fn\_optimal\_window\_upper}, \lid{e4m3fn\_normal\_peak\_admits\_optimal\_window}, \lid{e4m3fn\_126\_scales\_lower\_bound}, \lid{e4m3fn\_minimax\_attaining\_scales} \\
-    Thm.~\ref{thm:mxfp4_minimax} & \texttt{MinimaxScaling} & \lid{ue8m0\_optimal\_octave\_upper}, \lid{ue8m0\_normal\_peak\_admits\_optimal\_octave}, \lid{ue8m0\_255\_scales\_lower\_bound}, \lid{ocp\_mxfp4\_v1\_exceeds\_minimax} \\
-    Thm.~\ref{thm:hierarchy} & \texttt{MinimaxScaling} & \lid{fp4\_minimax\_strict\_hierarchy}, \lid{fp4\_exact\_mse\_gain\_ratios} \\
-    Thm.~\ref{thm:hadamard} & \texttt{HadamardCoherence} & \lid{hadamard16\_orthogonality}, \lid{hadamard32\_orthogonality}, \lid{hadamard\_spike\_exact\_compression}, \lid{hadamard\_unrandomized\_anticompression\_witness} \\
-    Thm.~\ref{thm:hadamard_moments} & \texttt{HadamardCoherence} & \lid{allSignedSums\_sum\_zero}, \lid{allSignedSums\_sumSq\_exact}, \lid{allSignedSums\_sumFourth\_exact} \\
-    Thm.~\ref{thm:sr_basic} & \texttt{NoiseThreshold} & \lid{sr\_unbiased\_exact}, \lid{sr\_variance\_exact\_and\_bound}, \lid{e2m1\_sr\_variance\_max6\_over\_max4} \\
-    Thm.~\ref{thm:snr} & \texttt{NoiseThreshold} & \lid{sr\_parametric\_descent\_lower}, \lid{sr\_parametric\_descent\_zero\_gap\_quad}, \lid{sqrt3\_exact\_threshold\_at\_alpha\_3\_2}, \lid{sr\_optimal\_stepsize\_strict\_descent}, \lid{deterministic\_e2m1\_deadzone\_stall} \\
+    Thm.~\ref{thm:formats}(1--3) & Lean~4 Kernel & \lid{qE2M1Pos\_error\_le\_maxDist}, \lid{qE2M1Pos\_error\_attains\_maxDist}, \lid{qE2M1\_scaled\_block\_bound}, \lid{e4m3fn\_adjacent\_ratio\_le\_9\_8}, \lid{ue8m0\_adjacent\_ratio\_eq\_2} \\
+    Thm.~\ref{thm:cont_minimax} & Lean~4 Kernel & \lid{continuous\_e2m1\_minimax\_lower}, \lid{continuous\_e2m1\_minimax\_unique} \\
+    Thm.~\ref{thm:nvfp4_minimax} & Lean~4 Kernel & \lid{e4m3fn\_optimal\_window\_upper}, \lid{e4m3fn\_normal\_peak\_admits\_optimal\_window}, \lid{e4m3fn\_126\_scales\_lower\_bound}, \lid{e4m3fn\_minimax\_attaining\_scales} \\
+    Thm.~\ref{thm:mxfp4_minimax} & Lean~4 Kernel & \lid{ue8m0\_optimal\_octave\_upper}, \lid{ue8m0\_normal\_peak\_admits\_optimal\_octave}, \lid{ue8m0\_255\_scales\_lower\_bound}, \lid{ocp\_mxfp4\_v1\_upper\_lt\_1\_4}, \lid{ocp\_mxfp4\_v1\_approaches\_1\_4}, \lid{ocp\_mxfp4\_v1\_exceeds\_minimax} \\
+    Thm.~\ref{thm:hierarchy} & Lean~4 Kernel & \lid{continuous\_max4\_exact}, \lid{continuous\_max6\_exact}, \lid{nvfp4\_rne\_max4\_window\_exact}, \lid{nvfp4\_ceil\_max4\_window\_exact}, \lid{nvfp4\_rne\_max6\_window\_exact}, \lid{nvfp4\_ceil\_max6\_window\_exact}, \lid{fp4\_minimax\_strict\_hierarchy}, \lid{fp4\_exact\_mse\_gain\_ratios} \\
+    Thm.~\ref{thm:guarded_quad} & Lean~4 Kernel & \lid{blockMaxErr\_le\_of\_forall}, \lid{forall\_le\_blockMaxErr}, \lid{quad\_anchor\_guarded\_selector\_sound}, \lid{quad\_anchor\_guard\_necessary\_witness} \\
+    Thm.~\ref{thm:hadamard}--\ref{thm:hadamard_moments} & Lean~4 Kernel & \lid{hadamard16\_orthogonality}, \lid{hadamard32\_orthogonality}, \lid{hadamard\_spike\_exact\_compression}, \lid{hadamard\_unrandomized\_anticompression\_witness}, \lid{allSignedSums\_sum\_zero}, \lid{allSignedSums\_sumSq\_exact}, \lid{allSignedSums\_sumFourth\_exact} \\
+    Thm.~\ref{thm:sr_basic}--\ref{thm:snr} & Lean~4 Kernel & \lid{sr\_unbiased\_exact}, \lid{sr\_variance\_exact\_and\_bound}, \lid{e2m1\_sr\_variance\_exact\_max4\_max6}, \lid{e2m1\_sr\_variance\_max6\_over\_max4}, \lid{sr\_parametric\_descent\_lower}, \lid{sr\_parametric\_descent\_zero\_gap\_quad}, \lid{sqrt3\_exact\_threshold\_at\_alpha\_3\_2}, \lid{sr\_optimal\_stepsize\_strict\_descent}, \lid{deterministic\_e2m1\_deadzone\_stall} \\
+    \midrule
+    JSON Manifest & ISO~C99 + Python & \lid{verify\_fp4\_certs.c} (10/10 JSON gates) \& \lid{verify\_fp4\_certs.py} (8/8 gates) + 14/14 dual negative tamper suite (\lid{test\_negative\_tamper.py}) \\
+    Exps.~1--4 & Empirical (CPU/GPU) & \lid{run\_local\_fp4\_benchmarks.py} (NumPy, true FP32, 125/125 RNE ties) \& \lid{eval\_fineweb\_fp4\_gpt.py} (Blackwell BF16-GEMM emulation) \\
     \bottomrule
   \end{tabular}
 \end{table}
 
-To provide defense-in-depth independent of Lean's kernel, the repository ships two zero-float certificate verifiers and a dedicated falsifiability suite:
+Independent of Lean's kernel, two zero-float verifiers directly parse and validate \lid{data/fp4\_minimax\_certificates.json}:
 \begin{itemize}[leftmargin=1.5em,itemsep=2pt]
-  \item \textbf{Pure ISO~C99 Verifier} (\lid{verifiers/c99/verify\_fp4\_certs.c}): compiles cleanly under \texttt{-std=c99 -pedantic -pedantic-errors -Wall -Wextra -Werror -O2} with zero \lid{\_\_int128} and zero floating-point types, using overflow-checked 64-bit reduced rational arithmetic to re-verify all 16 $\EtM$ levels, all 126 $\EfMt$ scales, all 255 $\UE$ scales, the 10-point strict hierarchy, all 6 MSE gain ratios, $H_{16}/H_{32}$ orthogonality, $H_8$ 256-sign moments, the $\sqrt{3}$ threshold, and 4 built-in negative tamper-rejection tests (9/9 checks pass).
-  \item \textbf{Zero-Float Python Verifier \& Tamper Suite} (\lid{verifiers/python/verify\_fp4\_certs.py}, \lid{tests/test\_negative\_tamper.py}): uses solely \lid{fractions.Fraction} to verify \lid{data/fp4\_minimax\_certificates.json} and confirms that 8 targeted mutations (e.g., tightening $9/73 \to 8/73$, mutating attaining counts $4 \to 3$ or $3 \to 2$, perturbing $5329 \to 5330$ or $\mathrm{SNR}^2$ threshold $3 \to 4$) are all rejected.
+  \item \textbf{Pure ISO~C99 JSON-Validating Verifier} (\lid{verifiers/c99/verify\_fp4\_certs.c}): compiles under \texttt{-std=c99 -pedantic -pedantic-errors -Wall -Wextra -Werror -O2} with zero \lid{\_\_int128}, zero floats, and an embedded strict JSON parser that tags any decimal/exponent literal as non-integer and rejects it. It cross-checks every field of \lid{fp4\_minimax\_certificates.json}---including the exact 4-anchor \texttt{QuadAnchor} list, \lid{selection\_policy = "linf\_guarded\_mse\_min"}, normal domain $[73/1152, 2044]$, all 4 baseline operating windows, 126 $\EfMt$ scales, 255 $\UE$ scales, 7 squared-error ratios, $H_{16}/H_{32}$ orthogonality, $H_8$ 256-sign moments, and the $\sqrt{3}$ threshold---plus 6 built-in tamper tests (10/10 gates pass).
+  \item \textbf{Strict-Integer Zero-Float Python Verifier \& 14-Case Dual Tamper Suite} (\lid{verifiers/python/verify\_fp4\_certs.py}, \lid{tests/test\_negative\_tamper.py}): compatible with Python $\ge 3.8$ (no \lid{int.bit\_count} dependency), enforces \lid{type(v) is int} before constructing any \lid{fractions.Fraction} (rejecting floats like \texttt{9.5}, booleans, and strings), validates the exact 4-anchor list and selection policy, and confirms that all 14 targeted mutations are rejected by \emph{both} Python and the compiled ISO~C99 binary.
 \end{itemize}
 
-\section{Empirical Validation and Unbiased Backward-SR Finding}\label{sec:experiments}
+\section{Empirical Emulation and Protocol Findings}\label{sec:experiments}
 
-All local experiments below are produced deterministically by \lid{experiments/run\_local\_fp4\_benchmarks.py} (NumPy~2.4.4, pinned seeds, exact two-level Blackwell FP32 global tensor scaling for $\NVFP$ preventing $\EfMt$ subnormal underflow).
+All local experiments (Experiments~1--3) are generated deterministically by \lid{experiments/run\_local\_fp4\_benchmarks.py} (NumPy~2.4.4, pinned seeds). Every lookup implementation of $\EfMt$ RNE rounding enforces NVIDIA's official tie-to-even-code convention (bit code $c = \text{idx}+1$), verified at startup with $0/125$ discrepancies across all 125 midpoints between the 126 positive finite $\EfMt$ scales.
 
-\subsection{Experiment 1: Head-to-Head Block Quantization SQNR Across Five Distributions}
+\paragraph{Normal-Domain Accounting Under Two-Level $\NVFP$ Scaling.}
+In $\NVFP$, normalizing a tensor by $\sigma_{\mathrm{global}} = a_{\max}/(448 \times 4)$ maps its tensor maximum to $1792$ (preventing $\EfMt$ overflow even at $L=4$ ceil). Importantly, this does \emph{not} guarantee that \emph{every} block in a heterogeneous tensor stays in the normal $\EfMt$ domain: Theorem~\ref{thm:nvfp4_minimax}(2) and Theorem~\ref{thm:guarded_quad}(1) require each block's normalized peak to satisfy $M_{\mathrm{norm}} \in [73/1152,\, 2044]$ (i.e., within a factor of $\approx 28{,}266\times$ of $1792$). A tiny block of amplitude $2^{-12}$ inside a tensor of maximum $1792$ falls below $73/1152$, rounds to zero, and incurs $100\%$ error relative to its own block peak. Our benchmark therefore explicitly logs both the fraction of normal-domain blocks (\lid{normal\_domain\_block\_frac}) and the worst-case block relative $\ell_\infty$ error restricted to normal-domain blocks (\lid{normal\_domain\_block\_max\_rel\_err}).
 
-We evaluate 11 hardware-faithful FP4 quantization configurations on 65,536 elements per distribution across five regimes: Gaussian $\mathcal{N}(0,1)$, Laplace$(0,1)$, heavy-tailed Student-$t_3$, 10$\times$ periodic outlier spikes (every 16 elements), and an adversarial minimax-peak distribution (peak $73/16$ with bulk at $(5/6)\cdot(73/16)$). Results are summarized in Table~\ref{tab:sqnr} and Figure~\ref{fig:sqnr}.
+\subsection{Experiment 1: Head-to-Head Block Quantization SQNR and Certified $\ell_\infty$ Guard}
+
+We evaluate 12 hardware-faithful FP4 configurations on 65,536 elements per distribution across five regimes: Gaussian $\mathcal{N}(0,1)$, Laplace$(0,1)$, Student-$t_3$, 10$\times$ periodic outlier spikes (every 16 elements), and an adversarial minimax-peak distribution (peak $73/16$ with bulk at $(5/6)\cdot(73/16)$). Across all five distributions, $100.0\%$ of all $20{,}480$ blocks lie inside the normal $\EfMt$ domain $[73/1152, 2044]$. Table~\ref{tab:sqnr} and Figure~\ref{fig:sqnr} compare both SQNR and normal-domain worst-case block relative $\ell_\infty$ error.
 
 \begin{table}[t]
   \centering
-  \caption{Measured Signal-to-Quantization-Noise Ratio (SQNR, dB; higher is better) across 65,536 elements per distribution with exact hardware $\EfMt$ ($\NVFP$, $B=16$, two-level FP32 scale) and $\UE$ ($\MXFP$, $B=32$) quantization.}
+  \caption{Experiment~1 (65,536 elements/distribution, $100\%$ normal-domain blocks): Signal-to-Quantization-Noise Ratio (SQNR, dB; $\uparrow$) and worst-case normal-domain block relative $\ell_\infty$ error across all 4,096 blocks per distribution (Max~$\ell_\infty$; certified target $\le 9/73 = 0.123288$).}
   \label{tab:sqnr}
-  \footnotesize
-  \begin{tabular}{@{}lccccc@{}}
+  \scriptsize
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{@{}lccccc|c@{}}
     \toprule
-    FP4 Quantization Scheme & Gaussian & Laplace & Student-$t_3$ & 10$\times$ Outlier & Adversarial Peak \\
+    FP4 Quantization Scheme & Gauss & Laplace & Stud.-$t_3$ & 10$\times$ Out. & Adv.\ Peak & Max Blk $\ell_\infty$ \\
     \midrule
-    $\MXFP$-OCP v1.0 & 18.78 & 17.98 & 16.95 & 13.40 & 24.20 \\
-    $\MXFP$-OCP v1.0 + $H_{32}$ & 18.80 & 18.76 & 18.92 & 19.29 & 19.38 \\
-    $\NVFP$-Max6 & 20.40 & 20.72 & 20.82 & 20.90 & 16.45 \\
-    $\NVFP$-Max6 + $H_{16}$ & 20.39 & 20.35 & 20.13 & 19.95 & 23.43 \\
-    $\NVFP$-4/6 (MIT) & 21.21 & 21.22 & 21.18 & 20.91 & 20.40 \\
-    $\NVFP$-4/6 + $H_{16}$ & 21.19 & 21.17 & 21.17 & 21.05 & 23.96 \\
-    \textbf{$\NVFP$-QuadAnchor (ours)} & \textbf{21.47} & 21.38 & 21.27 & 20.91 & \textbf{25.96} \\
-    \textbf{$\NVFP$-QuadAnchor + $H_{16}$ (ours)} & \textbf{21.47} & \textbf{21.46} & \textbf{21.49} & \textbf{21.47} & 24.03 \\
+    $\MXFP$-OCP v1.0 & 18.78 & 17.98 & 16.95 & 13.40 & 24.20 & --- ($B=32$) \\
+    $\MXFP$-OCP v1.0 + $H_{32}$ & 18.80 & 18.76 & 18.92 & 19.29 & 19.38 & --- (rotated) \\
+    $\NVFP$-Max6 & 20.40 & 20.72 & 20.82 & 20.90 & 16.45 & $0.1748$ ($>9/73$) \\
+    $\NVFP$-Max6 + $H_{16}$ & 20.39 & 20.35 & 20.13 & 19.95 & 23.43 & --- (rotated) \\
+    $\NVFP$-4/6 (MIT) & 21.21 & 21.22 & 21.18 & 20.91 & 20.40 & $0.1724$ ($>9/73$) \\
+    $\NVFP$-4/6 + $H_{16}$ & 21.19 & 21.17 & 21.17 & 21.05 & 23.96 & --- (rotated) \\
+    $\NVFP$-Minimax ($73/16$ ceil) & 19.74 & 19.10 & 18.38 & 17.19 & 19.08 & $\mathbf{0.1233}$ ($\le 9/73$) \\
+    \textbf{$\NVFP$-QuadAnchor (guarded)} & \textbf{21.40} & 21.32 & 21.25 & 20.91 & 20.40 & $\mathbf{0.1233}$ ($\mathbf{\le 9/73}$) \\
+    \textbf{$\NVFP$-QuadAnchor + $H_{16}$} & 21.38 & \textbf{21.36} & \textbf{21.40} & \textbf{21.33} & \textbf{23.98} & --- (rotated) \\
+    \midrule
+    \emph{Ablation: QuadAnchor (unguarded)} & \emph{21.47} & \emph{21.38} & \emph{21.27} & \emph{20.91} & \emph{25.96} & \emph{$0.1861$ ($>9/73$)} \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -358,19 +379,20 @@ We evaluate 11 hardware-faithful FP4 quantization configurations on 65,536 eleme
 \begin{figure}[t]
   \centering
   \includegraphics[width=0.98\linewidth]{fig2_hadamard_sqnr_comparison.pdf}
-  \caption{Head-to-head SQNR (dB) comparison across five weight/activation distributions (65,536 elements each). \texttt{NVFP4-QuadAnchor} (with or without $H_{16}$) achieves the highest SQNR across all five distributions, while $H_{32}$ rescues $\MXFP$-OCP by $+5.89$\,dB on 10$\times$ outlier spikes.}
+  \caption{Head-to-head SQNR (dB) across five distributions (65,536 elements each). Guarded \texttt{NVFP4-QuadAnchor} (+ $H_{16}$) outperforms $\NVFP$-Max6 and $\NVFP$-4/6 across all five distributions (and $\MXFP$-OCP across all four natural/outlier distributions) while enforcing blockwise $\ell_\infty \le 9/73$ on every normal-domain block.}
   \label{fig:sqnr}
 \end{figure}
 
-Key quantitative observations match our formal theory:
+Three quantitative insights confirm Theorem~\ref{thm:guarded_quad}:
 \begin{itemize}[leftmargin=1.5em,itemsep=2pt]
-  \item On $\MXFP$-OCP, randomized $H_{32}$ rescues 10$\times$ outlier spikes from $13.40$\,dB to $19.29$\,dB ($+5.89$\,dB, $3.88\times$ lower MSE) and Student-$t_3$ by $+1.97$\,dB.
-  \item Across all five distributions, \texttt{NVFP4-QuadAnchor} outperforms both $\NVFP$-Max6 (by $+1.07$\,dB on Gaussian and $+9.51$\,dB on adversarial peaks) and $\NVFP$-4/6 (by $+0.26$\,dB on Gaussian, $+0.31$\,dB with $H_{16}$ on Student-$t_3$, $+0.42$\,dB with $H_{16}$ on 10$\times$ outliers, and $+5.56$\,dB raw on adversarial peaks).
+  \item \textbf{Tightness of the $\ell_\infty$ Guard:} Across all $20{,}480$ normal-domain blocks, guarded \texttt{NVFP4-QuadAnchor} attains a worst-case block relative error of $0.123287 \le 9/73 = 0.123288$, whereas $\NVFP$-Max6 reaches $0.1748$, $\NVFP$-4/6 reaches $0.1724$, and unguarded MSE \texttt{QuadAnchor} reaches $0.1861$ (and $1/7 = 0.1429$ on adversarial peaks).
+  \item \textbf{Minimal SQNR Cost for Hard Safety:} Enforcing the certified $9/73$ guard costs only $0.03$--$0.08$\,dB relative to unconstrained 4-anchor MSE on natural distributions (Gaussian $21.47 \to 21.40$\,dB, Laplace $21.38 \to 21.32$\,dB, Student-$t_3$ $21.27 \to 21.25$\,dB) while still improving $+1.65$\,dB over pure minimax ($19.74$\,dB), $+1.00$\,dB over $\NVFP$-Max6, and $+0.19$\,dB over $\NVFP$-4/6 on Gaussian (and $+0.23$--$0.28$\,dB with $H_{16}$ on Student-$t_3$ and $10\times$ outliers).
+  \item \textbf{Hadamard Recovery on $\MXFP$:} Randomized $H_{32}$ rescues $\MXFP$-OCP by $+5.89$\,dB ($13.40 \to 19.29$\,dB) on $10\times$ outlier spikes and $+1.97$\,dB on Student-$t_3$.
 \end{itemize}
 
 \subsection{Experiment 2: Direct Verification of the Zero-Gap $\sqrt{3}$ SNR Threshold and Dead-Zone Stall}
 
-Figure~\ref{fig:snr}(a) plots Monte Carlo expected single-step descent (40,000 draws per SNR point on $f(x)=\frac{1}{2}x^2$ with symmetric Rademacher SR noise $\pm \sigma_q$) overlaid on Theorem~\ref{thm:snr}'s exact formulas: empirical measurements coincide identically with the theoretical curve $\frac{3}{8}(g^2 - 3\sigma_q^2)$ at $\alpha = 3/2$, flipping sign at $|g|/\sigma_q = \sqrt{3} \approx 1.7321$, whereas adaptive $\eta^* = g^2/(g^2+\sigma_q^2)$ stays strictly positive across all SNR values down to $0.25$. Figure~\ref{fig:snr}(b) tracks 200 steps of $\EtM$-quantized optimization initialized inside the dead zone ($|g_0|=0.20 \le s/4=0.25$, 1,024 trials): deterministic $\EtM$ RNE remains frozen at initial loss $0.02000$ indefinitely; fixed $\alpha=3/2$ SR blows up to $0.07455$ (operating below $\sqrt{3}$); and adaptive $\eta^*$ SR converges cleanly to $< 10^{-6}$.
+Figure~\ref{fig:snr}(a) plots Monte Carlo expected single-step descent (40,000 draws per SNR point on $f(x)=\frac{1}{2}x^2$ with symmetric Rademacher SR noise $\pm \sigma_q$) overlaid on Theorem~\ref{thm:snr}'s exact formulas: empirical measurements coincide identically with $\frac{3}{8}(g^2 - 3\sigma_q^2)$ at $\alpha = 3/2$, flipping sign at $|g|/\sigma_q = \sqrt{3} \approx 1.7321$, whereas adaptive $\eta^* = g^2/(g^2+\sigma_q^2)$ stays strictly positive down to $\mathrm{SNR} = 0.25$. Figure~\ref{fig:snr}(b) tracks 200 steps of $\EtM$-quantized optimization initialized inside the dead zone ($|g_0|=0.20 \le s/4=0.25$, 1,024 trials): deterministic $\EtM$ RNE remains frozen at initial loss $0.02000$ indefinitely; fixed $\alpha=3/2$ SR blows up to $0.07455$; and adaptive $\eta^*$ SR converges cleanly to $< 10^{-6}$.
 
 \begin{figure}[t]
   \centering
@@ -379,36 +401,37 @@ Figure~\ref{fig:snr}(a) plots Monte Carlo expected single-step descent (40,000 d
   \label{fig:snr}
 \end{figure}
 
-\subsection{Experiment 3: Controlled Residual FP4 Training, Two-Level Scaling, and Hadamard Recovery}\label{sec:exp3}
+\subsection{Experiment 3: Controlled Residual FP4 Training (True FP32 Baseline, Shared Minibatches)}\label{sec:exp3}
 
-To test end-to-end forward-RNE / backward-SR training dynamics under outlier features, we train a 3-block Residual RMSNorm+SiLU network ($d_{\mathrm{in}}=64$, $d=128$, $h=256$, 16 classes, all FP4 weight/activation dimensions multiples of both 16 and 32; analytic backprop verified against centered finite differences to $4.20\times 10^{-11}$) on a deterministic nonlinear teacher task with 4 persistent $8\times$ outlier input channels (32,768 train / 2,048 validation samples, 260 AdamW steps, 3 pinned seeds $\{101,202,303\}$).
+To test end-to-end forward-RNE / backward-SR training dynamics under outlier features with strict protocol hygiene, we train a 3-block Residual RMSNorm+SiLU network ($d_{\mathrm{in}}=64$, $d=128$, $h=256$, 16 classes; genuine IEEE \lid{float32} parameters and AdamW states; analytic backprop verified against centered finite differences in FP64 to $4.20\times 10^{-11}$) on a deterministic nonlinear teacher task with 4 persistent $8\times$ outlier input channels (32,768 train / 2,048 validation samples, 260 AdamW steps, 3 pinned seeds $\{101,202,303\}$). Three independent RNG streams (\lid{rng\_batch}, \lid{rng\_had}, \lid{rng\_sr}) guarantee that \emph{every} configuration receives the exact same sequence of minibatches per seed.
 
-Two design choices prove critical for faithful $\NVFP$ training:
+Two backward-SR protocol points are critical:
 \begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
-  \item \textbf{Two-level FP32 global tensor scaling} (Theorem~\ref{thm:formats}): because the smallest positive $\EfMt$ scale is $1/512 \approx 1.95\times 10^{-3}$, omitting the global FP32 tensor scale causes subnormal underflow on $O(10^{-4})$ backward activation gradients; scaling each tensor by $\sigma_{\mathrm{global}} = a_{\max}/(448 \times 4)$ places all active block scales cleanly in the normal $\EfMt$ band where Theorem~\ref{thm:nvfp4_minimax} holds.
-  \item \textbf{Unbiased Backward-SR Rule} (Theorem~\ref{thm:sr_basic}): to preserve exact unbiasedness $\E[Q_{\mathrm{SR}}(g)] = g$ in multi-anchor backward quantization, candidate scales are restricted to non-clipping ceiling anchors $L \in \{4, 73/16, 6\}$ ($\mathrm{ceil}_{\EfMt}$, ensuring $|u| \le 6$ everywhere) and selected \emph{deterministically} prior to drawing independent SR randomness by minimizing the exact analytic SR variance $\sum_i (x_i - a_i)(b_i - x_i)$. For completeness, we also include a biased-SR ablation allowing clipping ($L=7$) and post-draw MSE selection.
+  \item \textbf{Non-Clipping Unbiased Backward SR:} To preserve exact unbiasedness $\E[Q_{\mathrm{SR}}(g)] = g$ (Theorem~\ref{thm:sr_basic}(1)), $\NVFP$-Max6, $\NVFP$-4/6, and $\NVFP$-\texttt{QuadAnchor} all use non-clipping $\mathrm{ceil}_{\EfMt}$ scales with ceilings $L \le 6$ in backward SR, with multi-anchor scale selection performed \emph{deterministically} prior to drawing SR randomness by minimizing exact analytic SR variance.
+  \item \textbf{OCP $\MXFP$ Backward Saturation Caveat:} Because OCP $\MXFP$ v1.0 uses floor scaling placing $L \in [4,8)$, backward coordinates with $|g|/s > 6$ (for instance, a constant block of value $7$ under scale $1$) saturate to $6$ in backward SR; thus Theorem~\ref{thm:sr_basic}(1)'s unbiasedness guarantee does \emph{not} apply to $\MXFP$-OCP.
 \end{enumerate}
 
-Table~\ref{tab:train} and Figure~\ref{fig:train} report validation cross-entropy loss and accuracy (mean $\pm$ 1 std across 3 pinned seeds). Without Walsh--Hadamard rotations, all raw microscaled schemes lose $1.8\%$--$2.0\%$ accuracy relative to FP32 ($58.92\%$) due to the persistent $8\times$ outlier channels (note that the biased-SR ablation reaches $57.68\%$ without rotation because $L=7$ implicitly clips outlier gradients on this specific task, at the cost of breaking formal SR unbiasedness). Adding randomized Walsh--Hadamard rotations closes nearly the entire quantization gap: $\MXFP$-OCP + $H_{32}$ recovers $+1.48\%$ accuracy ($56.92\% \to 58.40\%$), while \textbf{$\NVFP$-QuadAnchor (Unbiased SR) + $H_{16}$ attains $58.90\% \pm 0.47\%$ accuracy and $1.1869 \pm 0.0059$ validation loss}, matching full-precision FP32 ($58.92\% \pm 0.41\%$, $1.1804 \pm 0.0108$) within $0.02$ percentage points with the lowest cross-seed loss variance among all tested methods.
+Table~\ref{tab:train} and Figure~\ref{fig:train} report validation cross-entropy loss and accuracy (mean $\pm$ 1 std across 3 pinned seeds). Under strictly identical minibatches on this small synthetic 3-block task, all $\NVFP$ configurations track the genuine FP32 baseline ($1.2115 \pm 0.0167$, $58.04\%$) closely within overlapping one-standard-deviation error bars: guarded $\NVFP$-\texttt{QuadAnchor} matches FP32 loss ($1.2114 \pm 0.0149$), $\NVFP$-\texttt{QuadAnchor} + $H_{16}$ reaches $58.27\% \pm 0.71\%$ accuracy, and unrotated $\MXFP$-OCP exhibits the largest loss degradation ($1.2213 \pm 0.0145$), of which randomized $H_{32}$ recovers $83\%$ ($1.2132 \pm 0.0179$). Because the inter-method differences on this synthetic MLP lie within $\sim 0.01$ nats, we treat Experiment~3 as an end-to-end stability and protocol sanity check rather than a claim of statistically significant training-loss separation among $\NVFP$ variants.
 
 \begin{table}[t]
   \centering
-  \caption{Controlled 3-block Residual RMSNorm+SiLU FP4 training under persistent $8\times$ outlier channels (260 AdamW steps, 32,768 train / 2,048 val samples, mean $\pm$ 1 std across 3 pinned seeds).}
+  \caption{Controlled 3-block Residual RMSNorm+SiLU FP4 training (genuine IEEE \lid{float32} baseline, strictly shared minibatches via separated RNG streams, 260 AdamW steps, mean $\pm$ 1 std across 3 pinned seeds).}
   \label{tab:train}
   \footnotesize
   \begin{tabular}{@{}lcc@{}}
     \toprule
     Training Configuration (Fwd RNE + Bwd SR) & Final Val Cross-Entropy Loss & Final Val Accuracy (\%) \\
     \midrule
-    FP32 Baseline & $1.1804 \pm 0.0108$ & $58.92 \pm 0.41$ \\
+    FP32 Baseline (genuine \lid{float32}) & $1.2115 \pm 0.0167$ & $58.04 \pm 0.96$ \\
     \midrule
-    $\MXFP$-OCP v1.0 & $1.2469 \pm 0.0125$ & $56.92 \pm 0.48$ \\
-    $\MXFP$-OCP v1.0 + $H_{32}$ & $1.1847 \pm 0.0102$ & $58.40 \pm 0.22$ \\
-    $\NVFP$-Max6 & $1.2370 \pm 0.0129$ & $56.95 \pm 0.24$ \\
-    $\NVFP$-4/6 (MIT, Unbiased SR) & $1.2383 \pm 0.0212$ & $56.93 \pm 0.87$ \\
-    $\NVFP$-QuadAnchor (Unbiased SR) & $1.2382 \pm 0.0138$ & $57.08 \pm 0.21$ \\
-    QuadAnchor (Biased-SR Ablation, no $H_{16}$) & $1.2054 \pm 0.0152$ & $57.68 \pm 0.61$ \\
-    \textbf{$\NVFP$-QuadAnchor (Unbiased SR) + $H_{16}$ (ours)} & $\mathbf{1.1869 \pm 0.0059}$ & $\mathbf{58.90 \pm 0.47}$ \\
+    $\MXFP$-OCP v1.0 (clips $|u|>6$ in bwd SR) & $1.2213 \pm 0.0145$ & $57.91 \pm 0.80$ \\
+    $\MXFP$-OCP v1.0 + $H_{32}$ & $1.2132 \pm 0.0179$ & $58.14 \pm 0.91$ \\
+    $\NVFP$-Max6 (aligned \lid{ceil}-6 bwd SR) & $1.2143 \pm 0.0185$ & $57.96 \pm 1.20$ \\
+    $\NVFP$-Max6 + $H_{16}$ & $1.2136 \pm 0.0169$ & $58.02 \pm 0.91$ \\
+    $\NVFP$-4/6 (MIT, Unbiased SR) & $1.2124 \pm 0.0133$ & $58.11 \pm 0.74$ \\
+    $\NVFP$-QuadAnchor (Guarded, Unbiased SR) & $1.2114 \pm 0.0149$ & $58.06 \pm 0.92$ \\
+    $\NVFP$-QuadAnchor (Guarded, Unbiased SR) + $H_{16}$ & $1.2133 \pm 0.0164$ & $58.27 \pm 0.71$ \\
+    QuadAnchor (Biased-SR Ablation, no $H_{16}$) & $1.2125 \pm 0.0158$ & $58.59 \pm 0.62$ \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -416,30 +439,32 @@ Table~\ref{tab:train} and Figure~\ref{fig:train} report validation cross-entropy
 \begin{figure}[t]
   \centering
   \includegraphics[width=0.96\linewidth]{fig4_fp4_neural_training.pdf}
-  \caption{Validation cross-entropy loss (mean $\pm$ 1 std over 3 pinned seeds) on the 3-block Residual RMSNorm+SiLU outlier-channel benchmark with authentic FP4 forward RNE and backward SR. Combining two-level $\NVFP$-\texttt{QuadAnchor} (Unbiased SR) with randomized $H_{16}$ rotations matches full-precision FP32 accuracy ($58.90\%$ vs.\ $58.92\%$).}
+  \caption{Validation cross-entropy loss (mean $\pm$ 1 std over 3 pinned seeds, identical shared minibatches, genuine FP32 baseline) on the 3-block Residual RMSNorm+SiLU outlier-channel benchmark.}
   \label{fig:train}
 \end{figure}
 
-\subsection{Experiment 4: NVIDIA RTX PRO 6000 Blackwell FineWeb-10B 53M GPT Pretraining \& Real-Tensor SQNR}\label{sec:exp4}
+\subsection{Experiment 4: Blackwell FineWeb-10B 53M GPT Numerical FP4 Emulation \& Real-Tensor SQNR}\label{sec:exp4}
 
-To validate our analysis on real language-model distributions and modern Blackwell silicon, we execute \lid{experiments/eval\_fineweb\_fp4\_gpt.py} on an NVIDIA RTX PRO 6000 Blackwell Workstation Edition GPU (95.0\,GB VRAM, compute capability \texttt{sm\_120}, PyTorch~2.8.0+cu129, CUDA~12.9) using the immutable pinned FineWeb-10B dataset (\lid{kjj0/fineweb10B-gpt2}, commit \lid{889765ea1f90}, verified SHA-256 on both train and validation shards). We train a 53.02M-parameter Modern GPT (8 layers, 8 heads, $d_{\mathrm{model}}=512$, $d_{\mathrm{ff}}=1536$, RoPE, QK-Norm, SwiGLU, Flash SDPA, weight-tied embeddings; 27.26M parameters across 32 FP4-quantized linear layers) for 800 AdamW steps ($32{,}768$ tokens/step $= 26.21\text{M}$ tokens per configuration; 183.5M total tokens across 7 configurations) using TorchInductor-fused hardware FP8 $\EfMt$ RNE/ceil kernels (verified bit-exact against all 126 positive $\EfMt$ scales; $0.30$\,ms per 8.4M-element tensor for \texttt{NVFP4-QuadAnchor} vs.\ $0.27$\,ms for \texttt{NVFP4-Max6}).
+To observe real language-model weight and activation behavior on modern GPU silicon, we ran \lid{experiments/eval\_fineweb\_fp4\_gpt.py} on an NVIDIA RTX PRO 6000 Blackwell Workstation Edition GPU (95.0\,GB VRAM, \texttt{sm\_120}, PyTorch~2.8.0+cu129, CUDA~12.9) using pinned FineWeb-10B shards (\lid{kjj0/fineweb10B-gpt2}, commit \lid{889765ea1f90}, verified SHA-256). We trained a 53.02M-parameter Modern GPT (8 layers, 8 heads, $d_{\mathrm{model}}=512$, $d_{\mathrm{ff}}=1536$, RoPE, QK-Norm, SwiGLU, Flash SDPA, weight-tied embeddings; 27.26M parameters in 32 FP4-emulated linear layers) for 800 AdamW steps ($32{,}768$ tokens/step $= 26.21\text{M}$ tokens/config; single pinned seed \lid{20261223}).
 
-Table~\ref{tab:blackwell} and Figure~\ref{fig:blackwell} report both end-to-end FineWeb validation loss/perplexity and an independent post-training SQNR audit on all 32 linear weight matrices and live forward activations extracted from the trained BF16 GPT checkpoint. Three findings stand out:
+\paragraph{Important Experimental Scope Caveats.}
+Four boundaries govern the interpretation of Table~\ref{tab:blackwell} and Figure~\ref{fig:blackwell}:
 \begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
-  \item \textbf{Real-GPT Weight and Activation SQNR:} Across the actual trained FineWeb GPT weights and live activations, \textbf{$\NVFP$-QuadAnchor + $H_{16}$ ranks first on both metrics} ($21.465$\,dB weights / $21.657$\,dB activations), improving over $\NVFP$-4/6 ($+0.253$/$+0.232$\,dB), $\NVFP$-Max6 ($+1.032$/$+0.835$\,dB), and $\MXFP$-OCP ($+2.806$/$+3.978$\,dB, i.e., $1.91\times$ and $2.50\times$ lower MSE).
-  \item \textbf{Large $\MXFP$ Gap and Hadamard Recovery:} In end-to-end pretraining, unrotated $\MXFP$-OCP v1.0 suffers a $+0.1530$-nat ($+36.89$ perplexity) degradation relative to BF16 ($260.05$ vs.\ $223.16$). Adding randomized $H_{32}$ recovers $75\%$ of this gap ($5.5609 \to 5.4463$, $-28.16$ perplexity), directly confirming Theorems~\ref{thm:hadamard}--\ref{thm:hadamard_moments}.
-  \item \textbf{Dead-Zone vs.\ MSE Trade-Off in Early QK-Norm Pretraining:} While raw \texttt{NVFP4-QuadAnchor} ($5.4534$, ppl~$233.56$) edges out \texttt{NVFP4-4/6} ($5.4556$, ppl~$234.06$) and \texttt{NVFP4-QuadAnchor + $H_{16}$} improves further to $5.4278$ (ppl~$227.66$, $-6.40$ ppl vs.\ 4/6 and $-32.39$ ppl vs.\ $\MXFP$-OCP), two-level \texttt{NVFP4-Max6} with non-clipping \texttt{ceil-6} backward SR achieves $5.4066$ (ppl~$222.86$, matching BF16 $5.4079$). We attribute this nuanced behavior directly to Theorem~\ref{thm:snr}(5): in early QK-Norm pretraining where activations remain relatively well-behaved, choosing smaller ceilings ($L \in \{4, 73/16\}$) widens the per-block scale $s$ and thus expands the $\EtM$ zero-rounding dead zone $s/4$ by up to $1.5\times$ on near-zero coordinates; applying $H_{16}$ redistributes energy out of the dead zone, immediately closing more than half of the gap ($5.4534 \to 5.4278$).
+  \item \textbf{BF16-GEMM Numerical Emulation (Not Native FP4 Tensor Core Throughput):} Each linear layer quantizes and dequantizes weights, activations, and backward gradients via TorchInductor-fused hardware FP8 $\EfMt$/$\UE$ kernels and executes matrix multiplications in BF16 under \lid{torch.amp.autocast("cuda", dtype=torch.bfloat16)}. Thus the reported tokens/s measure emulation throughput including quantization overhead, \emph{not} native FP4 Tensor Core GEMM throughput. Standalone kernel timing ($0.30$\,ms per 8.39M-element tensor for \texttt{QuadAnchor} vs.\ $0.27$\,ms for \texttt{Max6}) can be reproduced via \lid{python3 experiments/eval\_fineweb\_fp4\_gpt.py --bench-kernel}.
+  \item \textbf{Single Seed and Archived v1.0.0 Forward Selector:} The archived run in \lid{data/blackwell\_gpt\_fp4\_results.json} used a single seed (no dispersion estimate) and the v1.0.0 unconstrained forward MSE selector for \texttt{QuadAnchor} (and omitted \texttt{NVFP4-Max6 + $H_{16}$}). In v1.1.0, \lid{eval\_fineweb\_fp4\_gpt.py} has been updated to default to \lid{--steps 800}, enforce the certified $\ell_\infty$-guarded forward selector, verify 125/125 $\EfMt$ RNE ties, and include \texttt{NVFP4-Max6 + $H_{16}$} for future multi-seed GPU reproductions.
+  \item \textbf{Shared Reference Checkpoint for SQNR Audit:} The real-GPT weight and live-activation SQNR columns evaluate every quantizer offline on the \emph{same} trained BF16 checkpoint (32 linear weight matrices and 8 validation-sequence activation tensors).
+  \item \textbf{Honest Comparison Against $\NVFP$-Max6:} While \texttt{NVFP4-QuadAnchor + $H_{16}$} achieves the highest real-GPT weight and activation SQNR ($21.465$\,dB / $21.657$\,dB, beating $\NVFP$-4/6 by $+0.25/+0.23$\,dB, $\NVFP$-Max6 by $+1.03/+0.84$\,dB, and $\MXFP$-OCP by $+2.81/+3.98$\,dB), \textbf{$\NVFP$-Max6 retains better single-seed validation loss ($5.4066$ vs.\ $5.4278$) and higher emulation throughput ($163.8$k vs.\ $125.0$k tok/s)}. Meanwhile, unrotated $\MXFP$-OCP degrades substantially ($5.5609$, ppl~$260.05$) and randomized $H_{32}$ recovers $75\%$ of that perplexity gap ($260.05 \to 231.89$). As suggested by Theorem~\ref{thm:snr}(5), smaller ceilings ($L \in \{4, 73/16\}$) widen the $\EtM$ zero-rounding dead zone $s/4$ by up to $1.5\times$ on well-behaved early QK-Norm activations, whereas $H_{16}$ partially mitigates this dead-zone effect ($5.4534 \to 5.4278$).
 \end{enumerate}
 
 \begin{table}[t]
   \centering
-  \caption{NVIDIA RTX PRO 6000 Blackwell FineWeb-10B 53.02M GPT pretraining (800 steps $= 26.21\text{M}$ tokens/config, pinned commit \lid{889765ea1f90}) and real trained-GPT weight/activation SQNR across all 32 linear layers.}
+  \caption{Archived single-seed (\lid{20261223}) NVIDIA RTX PRO 6000 Blackwell FineWeb-10B 53.02M GPT numerical FP4 emulation with BF16 GEMMs (800 steps $= 26.21\text{M}$ tokens/config, pinned commit \lid{889765ea1f90}, v1.0.0 unconstrained forward \texttt{QuadAnchor}) and offline SQNR audit on the shared BF16 checkpoint.}
   \label{tab:blackwell}
   \footnotesize
-  \setlength{\tabcolsep}{4pt}
+  \setlength{\tabcolsep}{3pt}
   \begin{tabular}{@{}lccccc@{}}
     \toprule
-    Configuration (Fwd RNE + Bwd SR) & Val Loss & Val PPL & Throughput & Real Weights (dB) & Real Acts (dB) \\
+    Configuration (Fwd RNE + Bwd SR) & Val Loss & Val PPL & Emul.\ Speed & Weights (dB) & Acts (dB) \\
     \midrule
     BF16 Baseline & $5.4079$ & $223.16$ & $311.2\text{k tok/s}$ & --- & --- \\
     \midrule
@@ -447,8 +472,8 @@ Table~\ref{tab:blackwell} and Figure~\ref{fig:blackwell} report both end-to-end 
     $\MXFP$-OCP v1.0 + $H_{32}$ & $5.4463$ & $231.89$ & $152.4\text{k tok/s}$ & $18.665$ & $18.912$ \\
     $\NVFP$-Max6 (two-level + ceil-6 SR) & $\mathbf{5.4066}$ & $\mathbf{222.86}$ & $163.8\text{k tok/s}$ & $20.433$ & $20.822$ \\
     $\NVFP$-4/6 (MIT, Unbiased SR) & $5.4556$ & $234.06$ & $162.3\text{k tok/s}$ & $21.212$ & $21.425$ \\
-    $\NVFP$-QuadAnchor (ours) & $5.4534$ & $233.56$ & $156.9\text{k tok/s}$ & $21.462$ & $21.604$ \\
-    \textbf{$\NVFP$-QuadAnchor + $H_{16}$ (ours)} & $5.4278$ & $227.66$ & $125.0\text{k tok/s}$ & $\mathbf{21.465}$ & $\mathbf{21.657}$ \\
+    $\NVFP$-QuadAnchor (v1.0.0 MSE fwd) & $5.4534$ & $233.56$ & $156.9\text{k tok/s}$ & $21.462$ & $21.604$ \\
+    $\NVFP$-QuadAnchor + $H_{16}$ (v1.0.0) & $5.4278$ & $227.66$ & $125.0\text{k tok/s}$ & $\mathbf{21.465}$ & $\mathbf{21.657}$ \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -456,22 +481,23 @@ Table~\ref{tab:blackwell} and Figure~\ref{fig:blackwell} report both end-to-end 
 \begin{figure}[t]
   \centering
   \includegraphics[width=0.98\linewidth]{fig5_blackwell_fineweb_gpt.pdf}
-  \caption{(a) FineWeb-10B validation loss trajectories of the 53.02M Modern GPT over 800 steps (26.21M tokens/run) on NVIDIA RTX PRO 6000 Blackwell. (b) Real trained-GPT weight and live activation SQNR across all 32 linear layers: \texttt{NVFP4-QuadAnchor + $H_{16}$} ranks first on both weights ($21.465$\,dB) and activations ($21.657$\,dB).}
+  \caption{(a) Single-seed FineWeb-10B validation loss trajectories of the 53.02M Modern GPT over 800 steps (26.21M tokens/run, BF16-GEMM numerical FP4 emulation) on NVIDIA RTX PRO 6000 Blackwell. (b) Offline SQNR audit on the shared trained BF16 checkpoint weights and live activations across all 32 linear layers.}
   \label{fig:blackwell}
 \end{figure}
 
 \section{Limitations and Future Work}
 
-We emphasize three boundaries of the present work:
+We emphasize four boundaries of the present work:
 \begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
-  \item Our minimax optimality theorems (Theorems~\ref{thm:cont_minimax}--\ref{thm:mxfp4_minimax}) characterize worst-case relative $\ell_\infty$ error across arbitrary bounded blocks $|x_i| \le M$, whereas practical neural layers experience structured distributional MSE; \texttt{QuadAnchor} bridges the two regimes empirically, but deriving distribution-specific closed-form optimal $\EfMt$ anchors for arbitrary heavy-tailed priors remains open.
-  \item Theorem~\ref{thm:snr} certifies exact single-step expected descent for 1D $L$-smooth objectives under two-point unbiased SR noise; extending the zero-gap equality witness to multi-step AdamW/Muon trajectories with coupled forward/backward FP4 noise is a natural next step.
-  \item Experiment~4 runs a single-seed 800-step (26.2M tokens/config) 53M Modern GPT benchmark using simulated hardware-exact FP4 kernels on RTX PRO 6000 Blackwell rather than multi-billion-parameter multi-trillion-token native FP4 Tensor Core pretraining; investigating whether the $\NVFP$-\texttt{QuadAnchor} + $H_{16}$ advantage widens in late-stage pretraining as stronger massive activations emerge is left to future large-scale GPU studies.
+  \item \textbf{Worst-Case $\ell_\infty$ vs.\ Average-Case Loss:} Theorems~\ref{thm:cont_minimax}--\ref{thm:guarded_quad} certify worst-case relative $\ell_\infty$ error over normal-domain blocks ($M \in [73/1152, 2044]$) and constrained MSE optimality inside a finite candidate pool, whereas practical LLM training loss depends on full distributional statistics, dead-zone sparsity, and optimizer dynamics.
+  \item \textbf{Subnormal / Underflow Blocks:} Two-level global tensor scaling maps the tensor maximum into the normal $\EfMt$ band, but blocks more than $\approx 28{,}266\times$ smaller than the tensor maximum fall outside $[73/1152, 2044]$ and are not covered by Theorem~\ref{thm:nvfp4_minimax}(2).
+  \item \textbf{Single-Step 1D Optimization Theory:} Theorem~\ref{thm:snr} certifies exact single-step expected descent for 1D $L$-smooth objectives under two-point unbiased SR noise; extending zero-gap witnesses to multi-step AdamW/Muon trajectories remains open.
+  \item \textbf{GPU Scale and Multi-Seed Replication:} Experiment~4 is a single-seed, 26.2M-token/config BF16-GEMM numerical emulation study; multi-seed runs including guarded \texttt{QuadAnchor}, \texttt{NVFP4-Max6 + $H_{16}$}, and native Blackwell FP4 Tensor Core CUTLASS/\allowbreak cuBLASLt kernels at larger parameter counts are left to future GPU studies.
 \end{enumerate}
 
 \section{Conclusion}
 
-We have established a pure-kernel Lean~4.37.0 certification (168 audited public theorems, zero Mathlib, zero \texttt{sorry}) of the exact discrete hardware minimax laws governing Blackwell $\NVFP$ ($9/73$ across all 126 $\EfMt$ scales) and OCP $\MXFP$ ($1/5$ across all 255 $\UE$ scales), universal arbitrary-dimension Walsh--Hadamard moment identities, and the exact zero-gap origin of the $\sqrt{3}$ stochastic-rounding SNR threshold alongside deterministic $\EtM$ dead-zone stalling. Together with independent pure ISO~C99 and zero-float Python verifiers and controlled empirical experiments uncovering the non-clipping deterministic-selection requirement for unbiased multi-anchor backward SR, these results replace heuristic FP4 scaling rules with machine-checked mathematical guarantees.
+We have established a pure-kernel Lean~4.37.0 certification (181/181 audited public theorems, zero Mathlib, zero \texttt{sorry}) of the exact discrete hardware minimax laws governing Blackwell $\NVFP$ ($9/73$ across all 126 $\EfMt$ scales) and OCP $\MXFP$ ($1/5$ across all 255 $\UE$ scales, strictly improving on OCP v1.0's certified supremum $1/4$), the exact operating-window bounds of all baseline rules, the soundness and guard necessity of the $\ell_\infty$-guarded \texttt{QuadAnchor} selector, universal arbitrary-dimension Walsh--Hadamard moment identities, and the exact zero-gap origin of the $\sqrt{3}$ stochastic-rounding SNR threshold alongside deterministic $\EtM$ dead-zone stalling. Together with independent JSON-validating pure ISO~C99 and strict-integer Python verifiers (14/14 dual negative tamper tests) and disciplined empirical emulations, these results replace heuristic FP4 scaling claims with machine-checked mathematical guarantees.
 
 \begin{thebibliography}{9}
 \bibitem{ocp_mx_v1}

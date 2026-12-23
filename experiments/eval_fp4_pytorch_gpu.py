@@ -79,14 +79,14 @@ def round_to_e4m3fn(s: torch.Tensor, table: torch.Tensor, mode: str = "rne") -> 
     if mode == "ceil":
         idx = torch.searchsorted(table, s_clamped, right=False).clamp(0, len(table) - 1)
         return table[idx]
-    # Round-to-nearest (ties to even index, exact match with IEEE E4M3FN)
+    # Round-to-nearest (ties to even bit code: table[idx] has E4M3FN code idx + 1)
     idx_hi = torch.searchsorted(table, s_clamped, right=False).clamp(0, len(table) - 1)
     idx_lo = (idx_hi - 1).clamp(min=0)
     lo_val = table[idx_lo]
     hi_val = table[idx_hi]
     d_lo = (s_clamped - lo_val).abs()
     d_hi = (hi_val - s_clamped).abs()
-    choose_hi = (d_hi < d_lo) | ((d_hi == d_lo) & ((idx_hi % 2) == 0))
+    choose_hi = (d_hi < d_lo) | ((d_hi == d_lo) & (((idx_hi + 1) % 2) == 0))
     return torch.where(choose_hi, hi_val, lo_val)
 
 
@@ -201,7 +201,7 @@ def quantize_blocks(
         s = round_to_ue8m0(M / 5.0, mode="ceil")
         q = qfn(blocks_rot / s) * s
     elif scheme == "nvfp4_max6":
-        s = round_to_e4m3fn(M / 6.0, e4m3_table, mode="rne")
+        s = round_to_e4m3fn(M / 6.0, e4m3_table, mode="ceil" if stochastic else "rne")
         q = qfn(blocks_rot / s) * s
     elif scheme == "nvfp4_minimax":
         s = round_to_e4m3fn(M / (73.0 / 16.0), e4m3_table, mode="ceil")
@@ -248,24 +248,19 @@ def quantize_blocks(
                     best_var = torch.where(better, cand_var, best_var)
             q = quantize_e2m1_sr(blocks_rot / best_s, gen=rng) * best_s
         else:
-            anchors = [
-                (4.0, "rne"),
-                (73.0 / 16.0, "ceil"),
-                (6.0, "rne"),
-                (7.0, "rne"),
-            ]
-            best_q = None
-            best_mse = None
-            for L_val, rmode in anchors:
+            # Certified l_inf-guarded forward RNE QuadAnchor (Theorem 5 in MinimaxScaling.lean)
+            sc_mm = round_to_e4m3fn(M / (73.0 / 16.0), e4m3_table, mode="ceil")
+            best_q = quantize_e2m1_rne(blocks_rot / sc_mm) * sc_mm
+            best_mse = (best_q - blocks_rot).pow(2).mean(dim=-1, keepdim=True)
+            for L_val, rmode in ((4.0, "rne"), (6.0, "rne"), (7.0, "rne")):
                 sc = round_to_e4m3fn(M / L_val, e4m3_table, mode=rmode)
                 cand_q = quantize_e2m1_rne(blocks_rot / sc) * sc
+                cand_linf = (cand_q - blocks_rot).abs().amax(dim=-1, keepdim=True)
+                feasible = (cand_linf * 73.0) <= (9.0 * M)
                 cand_mse = (cand_q - blocks_rot).pow(2).mean(dim=-1, keepdim=True)
-                if best_q is None:
-                    best_q, best_mse = cand_q, cand_mse
-                else:
-                    better = cand_mse < best_mse
-                    best_q = torch.where(better, cand_q, best_q)
-                    best_mse = torch.where(better, cand_mse, best_mse)
+                better = feasible & (cand_mse < best_mse)
+                best_q = torch.where(better, cand_q, best_q)
+                best_mse = torch.where(better, cand_mse, best_mse)
             q = best_q
     else:
         raise ValueError(f"Unknown scheme: {scheme}")

@@ -1,7 +1,7 @@
 import Fp4Cert
 
 /-!
-# Complete Axiom Audit for Fp4Cert (168 Public Theorems)
+# Complete Axiom Audit for Fp4Cert (181 Public Theorems)
 
 Every public theorem across all five modules is audited via `#print axioms`.
 Only standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) are permitted.
@@ -146,6 +146,8 @@ Only standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) a
 #print axioms Fp4Cert.continuous_e2m1_minimax_attain
 #print axioms Fp4Cert.ue8m0_optimal_octave_upper
 #print axioms Fp4Cert.ue8m0_255_scales_lower_bound
+#print axioms Fp4Cert.ocp_mxfp4_v1_upper_lt_1_4
+#print axioms Fp4Cert.ocp_mxfp4_v1_approaches_1_4
 #print axioms Fp4Cert.ocp_mxfp4_v1_exceeds_minimax
 #print axioms Fp4Cert.e4m3fn_optimal_window_upper
 #print axioms Fp4Cert.phiE2M1Q_toField
@@ -156,6 +158,16 @@ Only standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) a
 #print axioms Fp4Cert.continuous_e2m1_minimax_unique
 #print axioms Fp4Cert.e4m3fn_normal_peak_admits_optimal_window
 #print axioms Fp4Cert.ue8m0_normal_peak_admits_optimal_octave
+#print axioms Fp4Cert.continuous_max4_exact
+#print axioms Fp4Cert.continuous_max6_exact
+#print axioms Fp4Cert.nvfp4_rne_max4_window_exact
+#print axioms Fp4Cert.nvfp4_ceil_max4_window_exact
+#print axioms Fp4Cert.nvfp4_rne_max6_window_exact
+#print axioms Fp4Cert.nvfp4_ceil_max6_window_exact
+#print axioms Fp4Cert.blockMaxErr_le_of_forall
+#print axioms Fp4Cert.forall_le_blockMaxErr
+#print axioms Fp4Cert.quad_anchor_guarded_selector_sound
+#print axioms Fp4Cert.quad_anchor_guard_necessary_witness
 
 -- === HadamardCoherence.lean ===
 #print axioms Fp4Cert.hadamard16_orthogonality
@@ -178,6 +190,7 @@ Only standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) a
 #print axioms Fp4Cert.sr_unbiased_exact
 #print axioms Fp4Cert.sr_variance_exact_and_bound
 #print axioms Fp4Cert.sr_variance_attained_at_midpoint
+#print axioms Fp4Cert.e2m1_sr_variance_exact_max4_max6
 #print axioms Fp4Cert.e2m1_sr_variance_max6_over_max4
 #print axioms Fp4Cert.sr_parametric_descent_lower
 #print axioms Fp4Cert.sr_parametric_descent_zero_gap_quad

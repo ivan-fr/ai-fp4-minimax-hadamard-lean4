@@ -143,11 +143,228 @@ theorem sr_variance_attained_at_midpoint {a b : K} :
     rw [hc, OrderedField.add_neg_cancel, add_zero]
   rw [hma, hbm, div_mul_div (ne_of_gt h2) (ne_of_gt h2), ← ofNat_mul]
 
-/-- **Theorem E1c (Exact `16/9` SR Variance Reduction of Max-4 vs Max-6 on `E2M1`)**:
-    Under unbiased `E2M1` stochastic rounding of a block with peak `M > 0`:
-    - `max-6` (`s = M/6`, max grid step `2s`): worst-case per-coordinate variance `(2s)^2/4 = M^2 / 36`,
-    - `max-4` (`s = M/4`, max grid step `1s`, zero clipping!): worst-case variance `s^2/4 = M^2 / 64`,
-    yielding exact variance ratio `(M^2 / 36) / (M^2 / 64) = 16 / 9`. -/
+/-- Exact per-coordinate analytic stochastic-rounding variance on the non-negative `E2M1`
+    codebook `[0, 6]` in normalized units `t = |x| / s`, scaled back by `s^2`.
+    Each bracket `[a, b]` has exact SR variance `(t - a) * (b - t) * s^2`. -/
+noncomputable def e2m1SrVarPos (s t : K) : K :=
+  let v :=
+    if t ≤ ofNat K 1 / ofNat K 2 then t * (ofNat K 1 / ofNat K 2 - t)
+    else if t ≤ ofNat K 1 then (t - ofNat K 1 / ofNat K 2) * (ofNat K 1 - t)
+    else if t ≤ ofNat K 3 / ofNat K 2 then (t - ofNat K 1) * (ofNat K 3 / ofNat K 2 - t)
+    else if t ≤ ofNat K 2 then (t - ofNat K 3 / ofNat K 2) * (ofNat K 2 - t)
+    else if t ≤ ofNat K 3 then (t - ofNat K 2) * (ofNat K 3 - t)
+    else if t ≤ ofNat K 4 then (t - ofNat K 3) * (ofNat K 4 - t)
+    else (t - ofNat K 4) * (ofNat K 6 - t)
+  v * (s * s)
+
+private theorem e2m1_qr_lt {p1 q1 p2 q2 : Nat} (hq1 : 0 < q1) (hq2 : 0 < q2)
+    (h : p1 * q2 < p2 * q1) : ofNat K p1 / ofNat K q1 < ofNat K p2 / ofNat K q2 := by
+  have h1 : (0 : K) < ofNat K q1 := ofNat_pos hq1
+  have h2 : (0 : K) < ofNat K q2 := ofNat_pos hq2
+  rw [div_lt_iff_pos h1, OrderedField.mul_comm (ofNat K p2 / ofNat K q2),
+      mul_div_assoc _ _ (ne_of_gt h2), lt_div_iff_pos h2, OrderedField.mul_comm (ofNat K q1)]
+  rw [← ofNat_mul, ← ofNat_mul]
+  exact ofNat_lt_of_lt h
+
+private theorem e2m1_qr_le {p1 q1 p2 q2 : Nat} (hq1 : 0 < q1) (hq2 : 0 < q2)
+    (h : p1 * q2 ≤ p2 * q1) : ofNat K p1 / ofNat K q1 ≤ ofNat K p2 / ofNat K q2 := by
+  have h1 : (0 : K) < ofNat K q1 := ofNat_pos hq1
+  have h2 : (0 : K) < ofNat K q2 := ofNat_pos hq2
+  rw [div_le_iff_pos h1, OrderedField.mul_comm (ofNat K p2 / ofNat K q2),
+      mul_div_assoc _ _ (ne_of_gt h2), le_div_iff_pos h2, OrderedField.mul_comm (ofNat K q1)]
+  rw [← ofNat_mul, ← ofNat_mul]
+  exact ofNat_le_of_le h
+
+private theorem bracket_var_le {a b t : K} (hab : a < b) :
+    (t - a) * (b - t) ≤ ((b - a) * (b - a)) / ofNat K 4 :=
+  (sr_variance_exact_and_bound hab (x := t)).2
+
+/-- **Theorem E1c-i (Exact `E2M1` Max-4 vs Max-6 SR Variance Upper Bounds & Midpoint Attainment)**:
+    For ANY block peak `M > 0`:
+    1. Under max-4 scaling (`s = M / 4`), EVERY coordinate `0 ≤ x ≤ M` has exact `E2M1` SR variance
+       `e2m1SrVarPos (M/4) (x / (M/4)) ≤ M^2 / 64`, attained identically at `x = (7/8) * M` (`t = 7/2`).
+    2. Under max-6 scaling (`s = M / 6`), EVERY coordinate `0 ≤ x ≤ M` has exact `E2M1` SR variance
+       `e2m1SrVarPos (M/6) (x / (M/6)) ≤ M^2 / 36`, attained identically at `x = (5/6) * M` (`t = 5`). -/
+theorem e2m1_sr_variance_exact_max4_max6 {M : K} (hM : 0 < M) :
+    (∀ x : K, 0 ≤ x → x ≤ M →
+      e2m1SrVarPos (M / ofNat K 4) (x / (M / ofNat K 4)) ≤ (M * M) / ofNat K 64) ∧
+    e2m1SrVarPos (M / ofNat K 4) (((ofNat K 7 / ofNat K 8) * M) / (M / ofNat K 4)) = (M * M) / ofNat K 64 ∧
+    (∀ x : K, 0 ≤ x → x ≤ M →
+      e2m1SrVarPos (M / ofNat K 6) (x / (M / ofNat K 6)) ≤ (M * M) / ofNat K 36) ∧
+    e2m1SrVarPos (M / ofNat K 6) (((ofNat K 5 / ofNat K 6) * M) / (M / ofNat K 6)) = (M * M) / ofNat K 36 := by
+  have h2 : (0 : K) < ofNat K 2 := ofNat_pos (by omega)
+  have h4 : (0 : K) < ofNat K 4 := ofNat_pos (by omega)
+  have h6 : (0 : K) < ofNat K 6 := ofNat_pos (by omega)
+  have h8 : (0 : K) < ofNat K 8 := ofNat_pos (by omega)
+  have h16 : (0 : K) < ofNat K 16 := ofNat_pos (by omega)
+  have h36 : (0 : K) < ofNat K 36 := ofNat_pos (by omega)
+  have h64 : (0 : K) < ofNat K 64 := ofNat_pos (by omega)
+  have hM4 : 0 < M / ofNat K 4 := div_pos hM h4
+  have hM6 : 0 < M / ofNat K 6 := div_pos hM h6
+  have h12_pos : (0 : K) < ofNat K 1 / ofNat K 2 := div_pos (ofNat_pos (by omega)) h2
+  have h12_lt_1 : ofNat K 1 / ofNat K 2 < ofNat K 1 := by
+    rw [div_lt_iff_pos h2, ← ofNat_mul]; exact ofNat_lt_of_lt (by omega)
+  have h1_lt_32 : ofNat K 1 < ofNat K 3 / ofNat K 2 := by
+    rw [lt_div_iff_pos h2, ← ofNat_mul]; exact ofNat_lt_of_lt (by omega)
+  have h32_lt_2 : ofNat K 3 / ofNat K 2 < ofNat K 2 := by
+    rw [div_lt_iff_pos h2, ← ofNat_mul]; exact ofNat_lt_of_lt (by omega)
+  -- Helper: normalized bracket variance on t ∈ [0, 4] is ≤ 1/4
+  have hvar_le_14 : ∀ t : K, t ≤ ofNat K 4 →
+      (if t ≤ ofNat K 1 / ofNat K 2 then t * (ofNat K 1 / ofNat K 2 - t)
+       else if t ≤ ofNat K 1 then (t - ofNat K 1 / ofNat K 2) * (ofNat K 1 - t)
+       else if t ≤ ofNat K 3 / ofNat K 2 then (t - ofNat K 1) * (ofNat K 3 / ofNat K 2 - t)
+       else if t ≤ ofNat K 2 then (t - ofNat K 3 / ofNat K 2) * (ofNat K 2 - t)
+       else if t ≤ ofNat K 3 then (t - ofNat K 2) * (ofNat K 3 - t)
+       else if t ≤ ofNat K 4 then (t - ofNat K 3) * (ofNat K 4 - t)
+       else (t - ofNat K 4) * (ofNat K 6 - t)) ≤ ofNat K 1 / ofNat K 4 := by
+    intro t ht4
+    have hhalf_sq : ((ofNat K 1 / ofNat K 2) * (ofNat K 1 / ofNat K 2)) / ofNat K 4 ≤ ofNat K 1 / ofNat K 4 := by
+      rw [div_mul_div (ne_of_gt h2) (ne_of_gt h2), ← ofNat_mul, ← ofNat_mul]
+      have h116 : (ofNat K 1 / ofNat K 4) / ofNat K 4 = ofNat K 1 / ofNat K 16 := by
+        rw [div_eq_div_iff_pos h4 h16]
+        have h16e : ofNat K 16 = ofNat K 4 * ofNat K 4 := by rw [← ofNat_mul]
+        rw [h16e, ← OrderedField.mul_assoc, div_mul_cancel _ (ne_of_gt h4), ofNat_one, OrderedField.one_mul]
+      rw [h116]; exact e2m1_qr_le (by omega) (by omega) (by omega)
+    have h1_sub_12 : ofNat K 1 - ofNat K 1 / ofNat K 2 = ofNat K 1 / ofNat K 2 := by
+      apply mul_right_cancel (ne_of_gt h2)
+      rw [right_distrib_sub, div_mul_cancel _ (ne_of_gt h2), ← ofNat_mul]
+      have h2e : ofNat K 1 + ofNat K 1 = ofNat K 2 := by rw [← ofNat_add]
+      rw [← h2e, add_sub_cancel]
+    have h32_sub_1 : ofNat K 3 / ofNat K 2 - ofNat K 1 = ofNat K 1 / ofNat K 2 := by
+      apply mul_right_cancel (ne_of_gt h2)
+      rw [right_distrib_sub, div_mul_cancel _ (ne_of_gt h2), div_mul_cancel _ (ne_of_gt h2), ← ofNat_mul]
+      have h3e : ofNat K 1 + ofNat K 2 = ofNat K 3 := by rw [← ofNat_add]
+      rw [← h3e, add_sub_cancel]
+    have h2_sub_32 : ofNat K 2 - ofNat K 3 / ofNat K 2 = ofNat K 1 / ofNat K 2 := by
+      apply mul_right_cancel (ne_of_gt h2)
+      rw [right_distrib_sub, div_mul_cancel _ (ne_of_gt h2), div_mul_cancel _ (ne_of_gt h2), ← ofNat_mul]
+      have h4e : ofNat K 1 + ofNat K 3 = ofNat K 4 := by rw [← ofNat_add]
+      rw [← h4e, add_sub_cancel]
+    have h3_sub_2 : ofNat K 3 - ofNat K 2 = ofNat K 1 := by
+      have h3e : ofNat K 1 + ofNat K 2 = ofNat K 3 := by rw [← ofNat_add]
+      rw [← h3e, add_sub_cancel]
+    have h4_sub_3 : ofNat K 4 - ofNat K 3 = ofNat K 1 := by
+      have h4e : ofNat K 1 + ofNat K 3 = ofNat K 4 := by rw [← ofNat_add]
+      rw [← h4e, add_sub_cancel]
+    split
+    · have hb := bracket_var_le (t := t) h12_pos
+      rw [sub_zero, sub_zero] at hb
+      exact OrderedField.le_trans hb hhalf_sq
+    · split
+      · have hb := bracket_var_le (t := t) h12_lt_1
+        rw [h1_sub_12] at hb; exact OrderedField.le_trans hb hhalf_sq
+      · split
+        · have hb := bracket_var_le (t := t) h1_lt_32
+          rw [h32_sub_1] at hb; exact OrderedField.le_trans hb hhalf_sq
+        · split
+          · have hb := bracket_var_le (t := t) h32_lt_2
+            rw [h2_sub_32] at hb; exact OrderedField.le_trans hb hhalf_sq
+          · split
+            · have hb := bracket_var_le (t := t) (ofNat_lt_of_lt (K := K) (by omega : 2 < 3))
+              rw [h3_sub_2, ofNat_one, mul_one] at hb; simpa [ofNat_one] using hb
+            · have hb := bracket_var_le (t := t) (ofNat_lt_of_lt (K := K) (by omega : 3 < 4))
+              rw [h4_sub_3, ofNat_one, mul_one] at hb; simpa [ofNat_one] using hb
+  -- Helper: normalized bracket variance on any t ≤ 6 is ≤ 1
+  have hvar_le_1 : ∀ t : K,
+      (if t ≤ ofNat K 1 / ofNat K 2 then t * (ofNat K 1 / ofNat K 2 - t)
+       else if t ≤ ofNat K 1 then (t - ofNat K 1 / ofNat K 2) * (ofNat K 1 - t)
+       else if t ≤ ofNat K 3 / ofNat K 2 then (t - ofNat K 1) * (ofNat K 3 / ofNat K 2 - t)
+       else if t ≤ ofNat K 2 then (t - ofNat K 3 / ofNat K 2) * (ofNat K 2 - t)
+       else if t ≤ ofNat K 3 then (t - ofNat K 2) * (ofNat K 3 - t)
+       else if t ≤ ofNat K 4 then (t - ofNat K 3) * (ofNat K 4 - t)
+       else (t - ofNat K 4) * (ofNat K 6 - t)) ≤ ofNat K 1 := by
+    intro t
+    by_cases ht4 : t ≤ ofNat K 4
+    · have h14_1 : ofNat K 1 / ofNat K 4 ≤ ofNat K 1 := by
+        rw [div_le_iff_pos h4, ← ofNat_mul]; exact ofNat_le_of_le (by omega)
+      exact OrderedField.le_trans (hvar_le_14 t ht4) h14_1
+    · have n1 : ¬ t ≤ ofNat K 1 / ofNat K 2 := not_le_of_lt (lt_trans (by rw [div_lt_iff_pos h2, ← ofNat_mul]; exact ofNat_lt_of_lt (by omega)) (lt_of_not_le ht4))
+      have n2 : ¬ t ≤ ofNat K 1 := not_le_of_lt (lt_trans (ofNat_lt_of_lt (by omega)) (lt_of_not_le ht4))
+      have n3 : ¬ t ≤ ofNat K 3 / ofNat K 2 := not_le_of_lt (lt_trans (by rw [div_lt_iff_pos h2, ← ofNat_mul]; exact ofNat_lt_of_lt (by omega)) (lt_of_not_le ht4))
+      have n4 : ¬ t ≤ ofNat K 2 := not_le_of_lt (lt_trans (ofNat_lt_of_lt (by omega)) (lt_of_not_le ht4))
+      have n5 : ¬ t ≤ ofNat K 3 := not_le_of_lt (lt_trans (ofNat_lt_of_lt (by omega)) (lt_of_not_le ht4))
+      simp only [n1, n2, n3, n4, n5, ht4, ↓reduceIte]
+      have hb := bracket_var_le (t := t) (ofNat_lt_of_lt (K := K) (by omega : 4 < 6))
+      have h64_sub : ofNat K 6 - ofNat K 4 = ofNat K 2 := by
+        have h6e : ofNat K 2 + ofNat K 4 = ofNat K 6 := by rw [← ofNat_add]
+        rw [← h6e, add_sub_cancel]
+      rw [h64_sub, ← ofNat_mul, div_self (ne_of_gt h4), ← ofNat_one] at hb
+      exact hb
+  have hM4_sq : (ofNat K 1 / ofNat K 4) * ((M / ofNat K 4) * (M / ofNat K 4)) = (M * M) / ofNat K 64 := by
+    rw [div_mul_div (ne_of_gt h4) (ne_of_gt h4), div_mul_div (ne_of_gt h4) (ne_of_gt (OrderedField.mul_pos h4 h4))]
+    rw [ofNat_one, OrderedField.one_mul, ← ofNat_mul, ← ofNat_mul]
+  have hM6_sq : ofNat K 1 * ((M / ofNat K 6) * (M / ofNat K 6)) = (M * M) / ofNat K 36 := by
+    rw [ofNat_one, OrderedField.one_mul, div_mul_div (ne_of_gt h6) (ne_of_gt h6), ← ofNat_mul]
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro x _ hxM
+    unfold e2m1SrVarPos
+    have ht4 : x / (M / ofNat K 4) ≤ ofNat K 4 := by
+      rw [div_le_iff_pos hM4, OrderedField.mul_comm (ofNat K 4), div_mul_cancel _ (ne_of_gt h4)]
+      exact hxM
+    have hsq_nn : 0 ≤ (M / ofNat K 4) * (M / ofNat K 4) := sq_nonneg _
+    rw [← hM4_sq]
+    exact mul_le_mul_of_nonneg_right (hvar_le_14 _ ht4) hsq_nn
+  · -- Attainment at x = (7/8)*M ⇒ t = 7/2 ∈ (3, 4]
+    have ht_eq : ((ofNat K 7 / ofNat K 8) * M) / (M / ofNat K 4) = ofNat K 7 / ofNat K 2 := by
+      rw [div_eq_div_iff_pos hM4 h2]
+      apply mul_right_cancel (ne_of_gt h8)
+      have hL : ofNat K 7 / ofNat K 8 * M * ofNat K 2 * ofNat K 8 =
+                (ofNat K 7 / ofNat K 8 * ofNat K 8) * (M * ofNat K 2) := by ac_rfl
+      have h8e : ofNat K 8 = ofNat K 4 * ofNat K 2 := by rw [← ofNat_mul]
+      have hR : ofNat K 7 * (M / ofNat K 4) * ofNat K 8 =
+                ofNat K 7 * ((M / ofNat K 4 * ofNat K 4) * ofNat K 2) := by rw [h8e]; ac_rfl
+      rw [hL, hR, div_mul_cancel _ (ne_of_gt h8), div_mul_cancel _ (ne_of_gt h4)]
+    rw [ht_eq]; unfold e2m1SrVarPos
+    have n1 : ¬ (ofNat K 7 / ofNat K 2 ≤ ofNat K 1 / ofNat K 2) := not_le_of_lt (e2m1_qr_lt (by omega) (by omega) (by omega))
+    have n2 : ¬ (ofNat K 7 / ofNat K 2 ≤ ofNat K 1) := not_le_of_lt (by rw [lt_div_iff_pos h2, ← ofNat_mul]; exact ofNat_lt_of_lt (by omega))
+    have n3 : ¬ (ofNat K 7 / ofNat K 2 ≤ ofNat K 3 / ofNat K 2) := not_le_of_lt (e2m1_qr_lt (by omega) (by omega) (by omega))
+    have n4 : ¬ (ofNat K 7 / ofNat K 2 ≤ ofNat K 2) := not_le_of_lt (by rw [lt_div_iff_pos h2, ← ofNat_mul]; exact ofNat_lt_of_lt (by omega))
+    have n5 : ¬ (ofNat K 7 / ofNat K 2 ≤ ofNat K 3) := not_le_of_lt (by rw [lt_div_iff_pos h2, ← ofNat_mul]; exact ofNat_lt_of_lt (by omega))
+    have hle4 : ofNat K 7 / ofNat K 2 ≤ ofNat K 4 := by rw [div_le_iff_pos h2, ← ofNat_mul]; exact ofNat_le_of_le (by omega)
+    simp only [n1, n2, n3, n4, n5, hle4, ↓reduceIte]
+    have h72_3 : ofNat K 7 / ofNat K 2 - ofNat K 3 = ofNat K 1 / ofNat K 2 := by
+      apply mul_right_cancel (ne_of_gt h2)
+      rw [right_distrib_sub, div_mul_cancel _ (ne_of_gt h2), div_mul_cancel _ (ne_of_gt h2), ← ofNat_mul]
+      have h7e : ofNat K 1 + ofNat K 6 = ofNat K 7 := by rw [← ofNat_add]
+      rw [← h7e, add_sub_cancel]
+    have h4_72 : ofNat K 4 - ofNat K 7 / ofNat K 2 = ofNat K 1 / ofNat K 2 := by
+      apply mul_right_cancel (ne_of_gt h2)
+      rw [right_distrib_sub, div_mul_cancel _ (ne_of_gt h2), div_mul_cancel _ (ne_of_gt h2), ← ofNat_mul]
+      have h8e : ofNat K 1 + ofNat K 7 = ofNat K 8 := by rw [← ofNat_add]
+      rw [← h8e, add_sub_cancel]
+    rw [h72_3, h4_72, div_mul_div (ne_of_gt h2) (ne_of_gt h2), ← ofNat_mul, ← ofNat_mul, hM4_sq]
+  · intro x _ _
+    unfold e2m1SrVarPos
+    have hsq_nn : 0 ≤ (M / ofNat K 6) * (M / ofNat K 6) := sq_nonneg _
+    rw [← hM6_sq]
+    exact mul_le_mul_of_nonneg_right (hvar_le_1 _) hsq_nn
+  · -- Attainment at x = (5/6)*M ⇒ t = 5 ∈ (4, 6]
+    have ht_eq : ((ofNat K 5 / ofNat K 6) * M) / (M / ofNat K 6) = ofNat K 5 := by
+      apply mul_right_cancel (ne_of_gt hM6)
+      rw [div_mul_cancel _ (ne_of_gt hM6)]
+      apply mul_right_cancel (ne_of_gt h6)
+      have hL : ofNat K 5 / ofNat K 6 * M * ofNat K 6 = (ofNat K 5 / ofNat K 6 * ofNat K 6) * M := by ac_rfl
+      have hR : ofNat K 5 * (M / ofNat K 6) * ofNat K 6 = ofNat K 5 * (M / ofNat K 6 * ofNat K 6) := by ac_rfl
+      rw [hL, hR, div_mul_cancel _ (ne_of_gt h6), div_mul_cancel _ (ne_of_gt h6)]
+    rw [ht_eq]; unfold e2m1SrVarPos
+    have n1 : ¬ (ofNat K 5 ≤ ofNat K 1 / ofNat K 2) := not_le_of_lt (by rw [div_lt_iff_pos h2, ← ofNat_mul]; exact ofNat_lt_of_lt (by omega))
+    have n2 : ¬ (ofNat K 5 ≤ ofNat K 1) := not_le_of_lt (ofNat_lt_of_lt (by omega))
+    have n3 : ¬ (ofNat K 5 ≤ ofNat K 3 / ofNat K 2) := not_le_of_lt (by rw [div_lt_iff_pos h2, ← ofNat_mul]; exact ofNat_lt_of_lt (by omega))
+    have n4 : ¬ (ofNat K 5 ≤ ofNat K 2) := not_le_of_lt (ofNat_lt_of_lt (by omega))
+    have n5 : ¬ (ofNat K 5 ≤ ofNat K 3) := not_le_of_lt (ofNat_lt_of_lt (by omega))
+    have n6 : ¬ (ofNat K 5 ≤ ofNat K 4) := not_le_of_lt (ofNat_lt_of_lt (by omega))
+    simp only [n1, n2, n3, n4, n5, n6, ↓reduceIte]
+    have h54 : ofNat K 5 - ofNat K 4 = ofNat K 1 := by
+      have h5e : ofNat K 1 + ofNat K 4 = ofNat K 5 := by rw [← ofNat_add]
+      rw [← h5e, add_sub_cancel]
+    have h65 : ofNat K 6 - ofNat K 5 = ofNat K 1 := by
+      have h6e : ofNat K 1 + ofNat K 5 = ofNat K 6 := by rw [← ofNat_add]
+      rw [← h6e, add_sub_cancel]
+    rw [h54, h65, ofNat_one, mul_one, ← ofNat_one, hM6_sq]
+
+/-- **Theorem E1c-ii (Exact `16/9` SR Variance Reduction of Max-4 vs Max-6 on `E2M1`)**:
+    Dividing the exact worst-case `E2M1` SR variance under max-6 (`M^2/36`, certified above)
+    by that under max-4 (`M^2/64`, certified above) yields exact ratio `16 / 9`. -/
 theorem e2m1_sr_variance_max6_over_max4 {M : K} (hM : 0 < M) :
     ((M * M) / ofNat K 36) / ((M * M) / ofNat K 64) = ofNat K 16 / ofNat K 9 := by
   have hM2 : (0 : K) < M * M := OrderedField.mul_pos hM hM

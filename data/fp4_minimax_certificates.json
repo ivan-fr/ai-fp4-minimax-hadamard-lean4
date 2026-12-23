@@ -10,11 +10,11 @@
     "continuous_minimax_linf": {"num": 1, "den": 9, "attaining_ceilings": [{"num": 9, "den": 4}, {"num": 9, "den": 2}]},
     "nvfp4_e4m3fn_hardware_minimax_linf": {"num": 9, "den": 73, "witness_peak": {"num": 73, "den": 16}, "attaining_scale_count": 4, "optimal_window": [{"num": 73, "den": 18}, {"num": 73, "den": 16}]},
     "nvfp4_continuous_max4_linf": {"num": 1, "den": 8},
-    "nvfp4_e4m3fn_rne_max4_linf": {"num": 9, "den": 68},
-    "nvfp4_e4m3fn_ceil_max4_linf": {"num": 9, "den": 64},
+    "nvfp4_e4m3fn_rne_max4_linf": {"num": 9, "den": 68, "operating_window": [{"num": 34, "den": 9}, {"num": 17, "den": 4}]},
+    "nvfp4_e4m3fn_ceil_max4_linf": {"num": 9, "den": 64, "operating_window": [{"num": 32, "den": 9}, {"num": 4, "den": 1}]},
     "nvfp4_continuous_max6_linf": {"num": 1, "den": 6},
-    "nvfp4_e4m3fn_rne_max6_linf": {"num": 3, "den": 17},
-    "nvfp4_e4m3fn_ceil_max6_linf": {"num": 3, "den": 16},
+    "nvfp4_e4m3fn_rne_max6_linf": {"num": 3, "den": 17, "operating_window": [{"num": 17, "den": 3}, {"num": 51, "den": 8}]},
+    "nvfp4_e4m3fn_ceil_max6_linf": {"num": 3, "den": 16, "operating_window": [{"num": 16, "den": 3}, {"num": 6, "den": 1}]},
     "mxfp4_ue8m0_hardware_minimax_linf": {"num": 1, "den": 5, "witness_peak": {"num": 5, "den": 1}, "attaining_scale_count": 3, "optimal_octave": [{"num": 5, "den": 2}, {"num": 5, "den": 1}]},
     "mxfp4_ocp_v1_emax2_linf": {"num": 1, "den": 4}
   },
@@ -28,6 +28,9 @@
     "sr_var_max6_over_max4": {"num": 16, "den": 9}
   },
   "certified_quad_anchor_rule": {
+    "selection_policy": "linf_guarded_mse_min",
+    "normal_domain_min_peak": {"num": 73, "den": 1152},
+    "normal_domain_max_peak": {"num": 2044, "den": 1},
     "anchors": [
       {"label": "max4_rne", "num": 4, "den": 1, "rounding": "rne"},
       {"label": "minimax_e4m3_ceil", "num": 73, "den": 16, "rounding": "ceil"},

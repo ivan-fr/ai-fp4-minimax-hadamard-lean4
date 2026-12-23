@@ -1,4 +1,4 @@
-name: FP4 Minimax & Hadamard Lean 4 CI (v1.0.0)
+name: FP4 Minimax & Hadamard Lean 4 CI (v1.1.0)
 
 on:
   push:
@@ -23,12 +23,46 @@ jobs:
         run: |
           lake build
 
-      - name: Audit all 168 public theorem axioms (multi-line parser)
+      - name: Audit all 181 public theorem axioms (exact theorem-name set equality)
         working-directory: lean
         run: |
           lake env lean Fp4Cert/Audit.lean > /tmp/audit_axioms.txt
           python3 - <<'PY'
-          import re, pathlib, sys
+          import re, pathlib
+          lean_dir = pathlib.Path("Fp4Cert")
+          declared = set()
+          for p in sorted(lean_dir.glob("*.lean")):
+              if p.name == "Audit.lean":
+                  continue
+              src = p.read_text(encoding="utf-8")
+              out, depth, i, n = [], 0, 0, len(src)
+              while i < n:
+                  if i + 1 < n and src[i:i+2] == "/-":
+                      depth += 1; i += 2
+                  elif i + 1 < n and src[i:i+2] == "-/" and depth > 0:
+                      depth -= 1; i += 2
+                  elif depth == 0:
+                      out.append(src[i]); i += 1
+                  else:
+                      i += 1
+              clean = re.sub(r"--[^\n]*", "", "".join(out))
+              ns_stack = []
+              for line in clean.splitlines():
+                  s = line.strip()
+                  m_ns = re.match(r"^namespace\s+([A-Za-z0-9_.']+)", s)
+                  if m_ns:
+                      ns_stack.extend(m_ns.group(1).split("."))
+                      continue
+                  m_end = re.match(r"^end\s+([A-Za-z0-9_.']+)", s)
+                  if m_end:
+                      parts = m_end.group(1).split(".")
+                      if ns_stack[-len(parts):] == parts:
+                          del ns_stack[-len(parts):]
+                      continue
+                  m_thm = re.match(r"^(?:theorem|lemma)\s+([A-Za-z0-9_.']+)", s)
+                  if m_thm:
+                      declared.add(".".join(ns_stack + [m_thm.group(1)]))
+
           text = pathlib.Path("/tmp/audit_axioms.txt").read_text(encoding="utf-8")
           allowed = {"propext", "Classical.choice", "Quot.sound"}
           entries = re.findall(
@@ -36,26 +70,28 @@ jobs:
               text,
               flags=re.MULTILINE,
           )
-          assert len(entries) == 168, f"Expected 168 audited theorems, got {len(entries)}"
+          audited = {name for name, _, _ in entries}
+          assert len(entries) == 181 and len(audited) == 181, f"Expected 181 unique audited theorems, got {len(audited)} ({len(entries)} lines)"
+          assert declared == audited, f"Theorem set mismatch! Missing: {sorted(declared - audited)}, Extra: {sorted(audited - declared)}"
           for name, status, ax_str in entries:
               if "does not depend" in status:
                   continue
               axs = {a.strip() for a in ax_str.split(",") if a.strip()}
               bad = axs - allowed
               assert not bad, f"Forbidden axioms in {name}: {bad}"
-          print(f"Verified all {len(entries)}/168 public Lean 4 theorems use only standard kernel axioms.")
+          print(f"Verified exact set match of all {len(audited)}/181 public Lean 4 theorems (standard kernel axioms only).")
           PY
 
-      - name: Compile and run pure ISO C99 zero-float verifier
+      - name: Compile and run pure ISO C99 zero-float JSON certificate verifier
         run: |
           gcc -std=c99 -pedantic -pedantic-errors -Wall -Wextra -Werror -O2 \
             verifiers/c99/verify_fp4_certs.c -o /tmp/verify_fp4_certs
-          /tmp/verify_fp4_certs
+          /tmp/verify_fp4_certs data/fp4_minimax_certificates.json
 
-      - name: Run zero-float Python (fractions.Fraction) verifier & negative tamper suite
+      - name: Run zero-float Python verifier & 14-case dual Python+C99 negative tamper suite
         run: |
-          python3 verifiers/python/verify_fp4_certs.py
-          python3 tests/test_negative_tamper.py
+          python3 verifiers/python/verify_fp4_certs.py data/fp4_minimax_certificates.json
+          python3 tests/test_negative_tamper.py /tmp/verify_fp4_certs
 
       - name: Verify SHA-256 certificate manifest
         run: |

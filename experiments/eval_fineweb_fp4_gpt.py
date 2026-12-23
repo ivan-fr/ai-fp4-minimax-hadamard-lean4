@@ -1,20 +1,28 @@
 #!/usr/bin/env python3
 """
-Real FineWeb-10B (kjj0/fineweb10B-gpt2, pinned revision & SHA-256) 49M Modern GPT
-FP4 Microscaling Pretraining Benchmark (RoPE + QK-Norm + SwiGLU + Flash SDPA)
-on NVIDIA RTX PRO 6000 Blackwell (CUDA).
+Real FineWeb-10B (kjj0/fineweb10B-gpt2, pinned revision & SHA-256) 53M Modern GPT
+FP4 Microscaling Numerical-Emulation Pretraining Benchmark
+(RoPE + QK-Norm + SwiGLU + Flash SDPA) on NVIDIA RTX PRO 6000 Blackwell (CUDA).
 
-Evaluates authentic forward-RNE (W & A) + backward-SR (dY -> dX, dW) FP4 training across:
+IMPORTANT EXECUTION SCOPE:
+  All linear layers quantize-dequantize weights, activations, and backward gradients
+  through exact TorchInductor-fused FP4 (E2M1 + hardware FP8 E4M3FN / UE8M0) kernels
+  and execute matrix multiplications in BF16 via `torch.amp.autocast("cuda", bfloat16)`.
+  Accordingly, this harness measures exact *numerical FP4 quantization effects* and
+  emulation kernel overhead, NOT native Blackwell FP4 Tensor Core GEMM throughput.
+
+Evaluates forward-RNE (W & A) + backward-SR (dY -> dX, dW) FP4 training across:
   1. BF16 Baseline (reference ceiling)
   2. MXFP4-OCP v1.0 (B=32, UE8M0 floor [4, 8))
   3. MXFP4-OCP v1.0 + H32 (randomized Walsh-Hadamard)
-  4. NVFP4-Max6 (B=16, FP8 E4M3FN RNE-6 + two-level FP32 tensor scale)
-  5. NVFP4-4/6 (MIT, B=16, adaptive {4, 6} fwd + deterministic-variance unbiased SR bwd)
-  6. NVFP4-QuadAnchor (ours, B=16, {4, 73/16c, 6, 7} fwd + {4, 73/16c, 6} unbiased SR bwd)
-  7. NVFP4-QuadAnchor + H16 (ours, randomized Walsh-Hadamard H16)
+  4. NVFP4-Max6 (B=16, FP8 E4M3FN RNE-6 fwd + non-clipping ceil-6 SR bwd)
+  5. NVFP4-Max6 + H16 (matched Hadamard control)
+  6. NVFP4-4/6 (MIT, B=16, adaptive {4, 6} fwd + deterministic-variance unbiased SR bwd)
+  7. NVFP4-QuadAnchor (ours, B=16, l_inf-guarded {4, 73/16c, 6, 7} fwd + {4, 73/16c, 6} unbiased SR bwd)
+  8. NVFP4-QuadAnchor + H16 (ours, randomized Walsh-Hadamard H16)
 
-Also runs a Real-GPT Weight & Live-Activation SQNR Audit on the trained BF16 checkpoint.
-All dataset revisions, SHA-256 digests, hardware specs, and full loss curves are logged to JSON.
+Also runs a Real-GPT Weight & Live-Activation SQNR Audit on the trained BF16 checkpoint
+and supports `--bench-kernel` for reproducible CUDA-event kernel timing (8.39M elements).
 """
 
 from __future__ import annotations
@@ -116,7 +124,7 @@ def round_e4m3fn_gpu(s: torch.Tensor, mode: str = "rne") -> torch.Tensor:
 
 
 def self_check_e4m3fn_ceil(device: torch.device) -> None:
-    """Verify bit-for-bit that our 3-op hardware FP8 E4M3FN ceil matches the exact 126-code table."""
+    """Verify bit-for-bit that hardware FP8 E4M3FN RNE (125 midpoints) & Ceil match the 126-code table."""
     ref = []
     for c in range(1, 127):
         exp, mant = c // 8, c % 8
@@ -128,9 +136,14 @@ def self_check_e4m3fn_ceil(device: torch.device) -> None:
             v = float((8 + mant) * (1 << (exp - 10)))
         ref.append(v)
     ref_t = torch.tensor(ref, dtype=torch.float32, device=device)
+    mid = (ref_t[:-1] + ref_t[1:]) * 0.5
+    # Verify NVIDIA official tie-to-even-code convention across all 125 midpoints
+    exp_rne = torch.where((torch.arange(2, 127, device=device) % 2) == 0, ref_t[1:], ref_t[:-1])
+    got_rne = round_e4m3fn_gpu(mid, mode="rne")
+    assert torch.equal(got_rne, exp_rne), "E4M3FN hardware RNE tie-to-even mismatch!"
     probes = torch.cat([
         ref_t,
-        (ref_t[:-1] + ref_t[1:]) * 0.5,
+        mid,
         ref_t[:-1] * (1.0 + 1e-5),
         ref_t[1:] * (1.0 - 1e-5),
     ])
@@ -139,7 +152,7 @@ def self_check_e4m3fn_ceil(device: torch.device) -> None:
     exp_t = ref_t[idx]
     max_diff = (got - exp_t).abs().max().item()
     assert max_diff == 0.0, f"E4M3FN hardware ceil mismatch: max_diff={max_diff}"
-    print("[SELF-CHECK] Hardware FP8 E4M3FN RNE & Ceil verified bit-exact across all 126 positive scales!")
+    print("[SELF-CHECK] Hardware FP8 E4M3FN RNE (125/125 ties) & Ceil verified bit-exact across all 126 scales!")
 
 
 def _round_ue8m0_ocp(s: torch.Tensor) -> torch.Tensor:
@@ -286,26 +299,25 @@ def _q_nvfp4_4over6_sr(work: torch.Tensor, rnd: torch.Tensor) -> torch.Tensor:
 
 
 def _q_nvfp4_quad_rne(work: torch.Tensor) -> torch.Tensor:
+    """Certified l_inf-guarded QuadAnchor forward RNE (Theorem 5 in MinimaxScaling.lean):
+    initializes at certified minimax (73/16, ceil) and accepts {4 RNE, 6 RNE, 7 RNE}
+    only when 73 * max|cand - w| <= 9 * M (strict 9/73 guard in normal E4M3FN domain).
+    """
     gs = work.abs().amax().clamp(min=1e-30) / (448.0 * 4.0)
     w = work / gs
     M = w.abs().amax(dim=-1, keepdim=True).clamp(min=1e-12)
-    s1 = _round_e4m3fn_rne(M * 0.25)
     s2 = _round_e4m3fn_ceil(M * (16.0 / 73.0))
-    s3 = _round_e4m3fn_rne(M / 6.0)
-    s4 = _round_e4m3fn_rne(M / 7.0)
-    q1 = _quant_e2m1_rne(w / s1) * s1
-    q2 = _quant_e2m1_rne(w / s2) * s2
-    q3 = _quant_e2m1_rne(w / s3) * s3
-    q4 = _quant_e2m1_rne(w / s4) * s4
-    m1 = (q1 - w).square().mean(dim=-1, keepdim=True)
-    m2 = (q2 - w).square().mean(dim=-1, keepdim=True)
-    m3 = (q3 - w).square().mean(dim=-1, keepdim=True)
-    m4 = (q4 - w).square().mean(dim=-1, keepdim=True)
-    bq = torch.where(m2 < m1, q2, q1)
-    bm = torch.minimum(m1, m2)
-    bq = torch.where(m3 < bm, q3, bq)
-    bm = torch.minimum(bm, m3)
-    bq = torch.where(m4 < bm, q4, bq)
+    bq = _quant_e2m1_rne(w / s2) * s2
+    bm = (bq - w).square().mean(dim=-1, keepdim=True)
+    budget73 = 9.0 * M
+    for s_raw in (M * 0.25, M / 6.0, M / 7.0):
+        sc = _round_e4m3fn_rne(s_raw)
+        cq = _quant_e2m1_rne(w / sc) * sc
+        clinf = (cq - w).abs().amax(dim=-1, keepdim=True)
+        cm = (cq - w).square().mean(dim=-1, keepdim=True)
+        better = ((clinf * 73.0) <= budget73) & (cm < bm)
+        bq = torch.where(better, cq, bq)
+        bm = torch.where(better, cm, bm)
     return bq * gs
 
 
@@ -717,14 +729,38 @@ def run_config(
     return res, (model if return_model else None)
 
 
+@torch.no_grad()
+def benchmark_quant_kernels(device: torch.device, H16: torch.Tensor, H32: torch.Tensor) -> dict:
+    """Reproducible CUDA-event microbenchmark on a (4096, 2048) = 8.39M-element FP32 tensor."""
+    x = torch.randn(4096, 2048, device=device, dtype=torch.float32)
+    timings = {}
+    for scheme, had in (("nvfp4_max6", False), ("nvfp4_quad_anchor", False), ("nvfp4_quad_anchor", True)):
+        lbl = f"{scheme}+H16" if had else scheme
+        for _ in range(50):
+            _ = quantize_fp4_tensor(x, scheme, had, False, H16, H32)
+        torch.cuda.synchronize()
+        ev0 = torch.cuda.Event(enable_timing=True)
+        ev1 = torch.cuda.Event(enable_timing=True)
+        ev0.record()
+        for _ in range(200):
+            _ = quantize_fp4_tensor(x, scheme, had, False, H16, H32)
+        ev1.record()
+        torch.cuda.synchronize()
+        ms = ev0.elapsed_time(ev1) / 200.0
+        timings[lbl] = round(ms, 4)
+        print(f"  [KERNEL BENCH 8.39M elems] {lbl:24s}: {ms:.4f} ms")
+    return timings
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--steps", type=int, default=600)
+    ap.add_argument("--steps", type=int, default=800)
     ap.add_argument("--batch-size", type=int, default=32)
     ap.add_argument("--grad-accum", type=int, default=2)
     ap.add_argument("--eval-every", type=int, default=100)
     ap.add_argument("--lr", type=float, default=1.2e-3)
     ap.add_argument("--seed", type=int, default=20261223)
+    ap.add_argument("--bench-kernel", action="store_true", help="Run 8.39M-elem CUDA-event kernel timing benchmark and exit")
     ap.add_argument("--out", type=str, default="/tmp/blackwell_gpt_fp4_results.json")
     args = ap.parse_args()
 
@@ -734,12 +770,15 @@ def main() -> None:
     torch.backends.cudnn.allow_tf32 = True
     gpu_name = torch.cuda.get_device_name(0)
     vram_gb = torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
-    print(f"=== NVIDIA Blackwell FineWeb-10B FP4 GPT Benchmark ===")
+    print(f"=== NVIDIA Blackwell FineWeb-10B FP4 GPT Emulation Benchmark ===")
     print(f"GPU: {gpu_name} ({vram_gb:.1f} GB) | PyTorch {torch.__version__} | CUDA {torch.version.cuda}")
 
     self_check_e4m3fn_ceil(device)
     H16 = build_hadamard(16, device)
     H32 = build_hadamard(32, device)
+    if args.bench_kernel:
+        benchmark_quant_kernels(device, H16, H32)
+        return
 
     cache_dir = pathlib.Path("/tmp/fineweb10b")
     cache_dir.mkdir(parents=True, exist_ok=True)
@@ -761,6 +800,7 @@ def main() -> None:
         ("MXFP4-OCP v1.0", "mxfp4_ocp", False),
         ("MXFP4-OCP + H32", "mxfp4_ocp", True),
         ("NVFP4-Max6", "nvfp4_max6", False),
+        ("NVFP4-Max6 + H16", "nvfp4_max6", True),
         ("NVFP4-4/6 (MIT)", "nvfp4_4over6", False),
         ("NVFP4-QuadAnchor", "nvfp4_quad_anchor", False),
         ("NVFP4-QuadAnchor + H16", "nvfp4_quad_anchor", True),

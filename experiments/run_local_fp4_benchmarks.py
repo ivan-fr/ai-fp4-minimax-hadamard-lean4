@@ -47,12 +47,20 @@ def build_e4m3fn_table() -> np.ndarray:
     return np.array(vals, dtype=np.float64)
 
 
+def _popcount(n: int) -> int:
+    c = 0
+    while n:
+        n &= n - 1
+        c += 1
+    return c
+
+
 def build_hadamard(B: int) -> np.ndarray:
     H = np.empty((B, B), dtype=np.float64)
     scale = 1.0 / math.sqrt(B)
     for i in range(B):
         for j in range(B):
-            H[i, j] = -scale if ((i & j).bit_count() & 1) else scale
+            H[i, j] = -scale if (_popcount(i & j) & 1) else scale
     return H
 
 
@@ -60,9 +68,16 @@ E4M3_TABLE = build_e4m3fn_table()
 H16 = build_hadamard(16)
 H32 = build_hadamard(32)
 E2M1_LEVELS = np.array([0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0], dtype=np.float64)
+NORMAL_E4M3_MIN_PEAK = 73.0 / 1152.0  # (73/18) * s_E4M3FN(8) = (73/18) * (1/64)
+NORMAL_E4M3_MAX_PEAK = 2044.0         # (73/16) * s_E4M3FN(126) = (73/16) * 448
 
 
 def round_to_e4m3fn(s: np.ndarray, mode: str = "rne") -> np.ndarray:
+    """Exact projection onto the 126 positive finite FP8 E4M3FN scales (codes 1..126).
+
+    Note: E4M3_TABLE[idx] corresponds to bit code `c = idx + 1`, so IEEE/NVIDIA
+    ties-to-even-code selects `hi` on exact ties iff `(idx_hi + 1) % 2 == 0`.
+    """
     s_c = np.clip(s, E4M3_TABLE[0], E4M3_TABLE[-1])
     idx_hi = np.clip(np.searchsorted(E4M3_TABLE, s_c, side="left"), 0, len(E4M3_TABLE) - 1)
     if mode == "ceil":
@@ -72,8 +87,17 @@ def round_to_e4m3fn(s: np.ndarray, mode: str = "rne") -> np.ndarray:
     hi = E4M3_TABLE[idx_hi]
     d_lo = np.abs(s_c - lo)
     d_hi = np.abs(hi - s_c)
-    choose_hi = (d_hi < d_lo) | ((d_hi == d_lo) & ((idx_hi % 2) == 0))
+    choose_hi = (d_hi < d_lo) | ((d_hi == d_lo) & (((idx_hi + 1) % 2) == 0))
     return np.where(choose_hi, hi, lo)
+
+
+def self_check_e4m3fn_rne() -> None:
+    """Verify all 125 midpoints between positive E4M3FN scales match NVIDIA tie-to-even-code."""
+    mid = 0.5 * (E4M3_TABLE[1:] + E4M3_TABLE[:-1])
+    expected = np.where((np.arange(2, 127) % 2) == 0, E4M3_TABLE[1:], E4M3_TABLE[:-1])
+    got = round_to_e4m3fn(mid, mode="rne")
+    wrong = int(np.count_nonzero(got != expected))
+    assert wrong == 0, f"E4M3FN RNE tie-to-even failed on {wrong}/125 midpoints!"
 
 
 def round_to_ue8m0(s: np.ndarray, mode: str = "ocp") -> np.ndarray:
@@ -137,11 +161,13 @@ def quantize_blocks(
     use_hadamard: bool = False,
     stochastic: bool = False,
     rng: np.random.Generator | None = None,
+    rng_had: np.random.Generator | None = None,
 ) -> np.ndarray:
     if scheme == "fp32_baseline":
         return x.copy()
+    orig_dtype = x.dtype
     orig_shape = x.shape
-    flat = x.reshape(-1)
+    flat = np.asarray(x, dtype=np.float64).reshape(-1)
     B = 32 if scheme.startswith("mxfp4") else 16
     pad = (B - (flat.size % B)) % B
     if pad:
@@ -149,17 +175,19 @@ def quantize_blocks(
     blocks = flat.reshape(-1, B)
 
     if use_hadamard:
-        assert rng is not None
+        had_gen = rng_had if rng_had is not None else rng
+        assert had_gen is not None
         H = H32 if B == 32 else H16
-        signs = rng.choice((-1.0, 1.0), size=blocks.shape)
+        signs = had_gen.choice((-1.0, 1.0), size=blocks.shape)
         blocks_rot = (blocks * signs) @ H.T
     else:
         signs = None
         blocks_rot = blocks
 
     # Authentic NVIDIA Blackwell NVFP4 two-level FP32 global tensor scale:
-    # maps tensor amax to 448 * 4 (guaranteeing zero E4M3FN overflow even at L=4 ceil
-    # and preventing E4M3FN subnormal underflow on 1e-4 backward gradients!).
+    # maps tensor amax to 448 * 4 = 1792 (guaranteeing zero E4M3FN overflow even at L=4 ceil).
+    # Note: individual blocks satisfy Theorem 3d's 9/73 bound whenever their normalized peak
+    # lies in the normal E4M3FN domain M_norm in [73/1152, 2044].
     is_nvfp4 = scheme.startswith("nvfp4")
     if is_nvfp4:
         tensor_amax = float(np.max(np.abs(blocks_rot)))
@@ -173,20 +201,21 @@ def quantize_blocks(
     qfn = (lambda u: quantize_e2m1_sr(u, rng)) if stochastic else quantize_e2m1_rne
 
     if scheme == "mxfp4_ocp":
+        # Note: OCP v1.0 uses floor (L in [4, 8)), so values > 6*s clip in backward SR.
         s = round_to_ue8m0(M / 4.0, mode="ocp")
         q = qfn(blocks_work / s) * s
     elif scheme == "mxfp4_minimax":
         s = round_to_ue8m0(M / 5.0, mode="ceil")
         q = qfn(blocks_work / s) * s
     elif scheme == "nvfp4_max6":
-        s = round_to_e4m3fn(M / 6.0, mode="rne")
+        # Aligned with eval_fineweb_fp4_gpt.py: non-clipping ceil-6 in backward SR
+        # so unbiasedness Theorem 6(1) holds strictly; RNE-6 in forward pass.
+        s = round_to_e4m3fn(M / 6.0, mode="ceil" if stochastic else "rne")
         q = qfn(blocks_work / s) * s
     elif scheme == "nvfp4_minimax":
         s = round_to_e4m3fn(M / (73.0 / 16.0), mode="ceil")
         q = qfn(blocks_work / s) * s
     elif scheme == "nvfp4_4over6":
-        s4 = round_to_e4m3fn(M / 4.0, mode="rne")
-        s6 = round_to_e4m3fn(M / 6.0, mode="rne")
         if stochastic:
             s4_nc = round_to_e4m3fn(M / 4.0, mode="ceil")
             s6_nc = round_to_e4m3fn(M / 6.0, mode="ceil")
@@ -195,6 +224,8 @@ def quantize_blocks(
             best_s = np.where(var4 < var6, s4_nc, s6_nc)
             q = quantize_e2m1_sr(blocks_work / best_s, rng) * best_s
         else:
+            s4 = round_to_e4m3fn(M / 4.0, mode="rne")
+            s6 = round_to_e4m3fn(M / 6.0, mode="rne")
             q4 = quantize_e2m1_rne(blocks_work / s4) * s4
             q6 = quantize_e2m1_rne(blocks_work / s6) * s6
             mse4 = np.mean((q4 - blocks_work) ** 2, axis=-1, keepdims=True)
@@ -218,21 +249,38 @@ def quantize_blocks(
                     best_var = np.where(better, cand_var, best_var)
             q = quantize_e2m1_sr(blocks_work / best_s, rng) * best_s
         else:
-            # Forward RNE: full certified 4-anchor set {4, 73/16c, 6, 7}
-            anchors = ((4.0, "rne"), (73.0 / 16.0, "ceil"), (6.0, "rne"), (7.0, "rne"))
-            best_q = None
-            best_mse = None
-            for L_val, rmode in anchors:
+            # Certified l_inf-Guarded Forward RNE QuadAnchor (Theorem 5 in MinimaxScaling.lean):
+            # Initialize from the certified minimax candidate (73/16, ceil), then allow other
+            # anchors {4 RNE, 6 RNE, 7 RNE} ONLY when 73 * max|cand - x| <= 9 * M (strict 9/73 guard).
+            sc_mm = round_to_e4m3fn(M / (73.0 / 16.0), mode="ceil")
+            best_q = quantize_e2m1_rne(blocks_work / sc_mm) * sc_mm
+            best_mse = np.mean((best_q - blocks_work) ** 2, axis=-1, keepdims=True)
+            for L_val, rmode in ((4.0, "rne"), (6.0, "rne"), (7.0, "rne")):
                 sc = round_to_e4m3fn(M / L_val, mode=rmode)
                 cand_q = quantize_e2m1_rne(blocks_work / sc) * sc
+                cand_linf = np.max(np.abs(cand_q - blocks_work), axis=-1, keepdims=True)
+                feasible = (cand_linf * 73.0) <= (9.0 * M)
                 cand_mse = np.mean((cand_q - blocks_work) ** 2, axis=-1, keepdims=True)
-                if best_q is None:
-                    best_q, best_mse = cand_q, cand_mse
-                else:
-                    better = cand_mse < best_mse
-                    best_q = np.where(better, cand_q, best_q)
-                    best_mse = np.where(better, cand_mse, best_mse)
+                better = feasible & (cand_mse < best_mse)
+                best_q = np.where(better, cand_q, best_q)
+                best_mse = np.where(better, cand_mse, best_mse)
             q = best_q
+    elif scheme == "nvfp4_quad_unguarded":
+        # Unconstrained MSE-only 4-anchor ablation (no l_inf guard; can exceed 9/73 on worst-case blocks)
+        anchors = ((4.0, "rne"), (73.0 / 16.0, "ceil"), (6.0, "rne"), (7.0, "rne"))
+        best_q = None
+        best_mse = None
+        for L_val, rmode in anchors:
+            sc = round_to_e4m3fn(M / L_val, mode=rmode)
+            cand_q = quantize_e2m1_rne(blocks_work / sc) * sc
+            cand_mse = np.mean((cand_q - blocks_work) ** 2, axis=-1, keepdims=True)
+            if best_q is None:
+                best_q, best_mse = cand_q, cand_mse
+            else:
+                better = cand_mse < best_mse
+                best_q = np.where(better, cand_q, best_q)
+                best_mse = np.where(better, cand_mse, best_mse)
+        q = best_q
     elif scheme == "nvfp4_quad_biased_ablation":
         # Deliberate ablation: naive clipping L=7 + post-draw SR selection (violates unbiasedness!)
         anchors = ((4.0, "rne"), (73.0 / 16.0, "ceil"), (6.0, "rne"), (7.0, "rne"))
@@ -262,7 +310,7 @@ def quantize_blocks(
     out = q.reshape(-1)
     if pad:
         out = out[:-pad]
-    return out.reshape(orig_shape)
+    return out.reshape(orig_shape).astype(orig_dtype, copy=False)
 
 
 # ==============================================================================
@@ -302,6 +350,7 @@ def run_experiment_1() -> dict:
         ("nvfp4_minimax", False),
         ("nvfp4_quad_anchor", False),
         ("nvfp4_quad_anchor", True),
+        ("nvfp4_quad_unguarded", False),
     ]
 
     results = {}
@@ -309,13 +358,34 @@ def run_experiment_1() -> dict:
         sig_pow = float(np.mean(x ** 2))
         results[dname] = {}
         parts = []
+        blocks16 = x.reshape(-1, 16)
+        global_scale = max(float(np.max(np.abs(blocks16))) / (448.0 * 4.0), 1e-30)
+        norm_peaks = np.max(np.abs(blocks16 / global_scale), axis=-1)
+        normal_mask = (norm_peaks >= NORMAL_E4M3_MIN_PEAK) & (norm_peaks <= NORMAL_E4M3_MAX_PEAK)
         for scheme, had in schemes:
             label = f"{scheme}+H" if had else scheme
             q = quantize_blocks(x, scheme, use_hadamard=had, stochastic=False, rng=rng)
             mse = float(np.mean((q - x) ** 2))
             max_rel = float(np.max(np.abs(q - x)) / np.max(np.abs(x)))
+            # Blockwise worst-case relative l_inf over blocks in the normal E4M3FN domain
+            # (strictly meaningful for unrotated blockwise NVFP4 schemes)
+            if scheme.startswith("nvfp4") and not had and np.any(normal_mask):
+                qb = q.reshape(-1, 16)[normal_mask]
+                xb = blocks16[normal_mask]
+                b_peaks = np.max(np.abs(xb), axis=-1)
+                b_max_rel = float(np.max(np.max(np.abs(qb - xb), axis=-1) / b_peaks))
+                normal_frac = float(np.mean(normal_mask))
+            else:
+                b_max_rel = max_rel
+                normal_frac = float(np.mean(normal_mask))
             sqnr = 10.0 * math.log10(sig_pow / max(mse, 1e-18))
-            results[dname][label] = {"sqnr_db": round(sqnr, 4), "mse": mse, "max_rel_err": round(max_rel, 6)}
+            results[dname][label] = {
+                "sqnr_db": round(sqnr, 4),
+                "mse": mse,
+                "max_rel_err": round(max_rel, 6),
+                "normal_domain_block_max_rel_err": round(b_max_rel, 6),
+                "normal_domain_block_frac": round(normal_frac, 6),
+            }
             parts.append(f"{label}={sqnr:.2f}dB")
         print(f"  {dname:17s}: " + " | ".join(parts[:6]))
         print(f"  {'':17s}  " + " | ".join(parts[6:]))
@@ -405,50 +475,65 @@ def run_experiment_2() -> dict:
 # ==============================================================================
 
 def silu(x: np.ndarray) -> np.ndarray:
-    s = 1.0 / (1.0 + np.exp(-np.clip(x, -30.0, 30.0)))
-    return x * s
+    dt = x.dtype
+    one = np.array(1.0, dtype=dt)
+    s = one / (one + np.exp(-np.clip(x, np.array(-30.0, dtype=dt), np.array(30.0, dtype=dt))))
+    return (x * s).astype(dt, copy=False)
 
 
 def silu_grad(x: np.ndarray) -> np.ndarray:
-    s = 1.0 / (1.0 + np.exp(-np.clip(x, -30.0, 30.0)))
-    return s * (1.0 + x * (1.0 - s))
+    dt = x.dtype
+    one = np.array(1.0, dtype=dt)
+    s = one / (one + np.exp(-np.clip(x, np.array(-30.0, dtype=dt), np.array(30.0, dtype=dt))))
+    return (s * (one + x * (one - s))).astype(dt, copy=False)
 
 
 def rmsnorm_fwd(x: np.ndarray, gamma: np.ndarray, eps: float = 1e-6):
-    ms = np.mean(x ** 2, axis=-1, keepdims=True)
-    rstd = 1.0 / np.sqrt(ms + eps)
-    y = x * rstd * gamma
+    dt = x.dtype
+    ms = np.mean(x ** 2, axis=-1, keepdims=True, dtype=dt)
+    rstd = (np.array(1.0, dtype=dt) / np.sqrt(ms + np.array(eps, dtype=dt))).astype(dt, copy=False)
+    y = (x * rstd * gamma).astype(dt, copy=False)
     return y, (x, rstd, gamma)
 
 
 def rmsnorm_bwd(dy: np.ndarray, cache):
     x, rstd, gamma = cache
-    d = x.shape[-1]
-    dgamma = np.sum(dy * x * rstd, axis=0)
+    dt = x.dtype
+    d = np.array(x.shape[-1], dtype=dt)
+    dgamma = np.sum(dy * x * rstd, axis=0, dtype=dt)
     dx_hat = dy * gamma
-    dot = np.sum(dx_hat * x, axis=-1, keepdims=True)
-    dx = dx_hat * rstd - x * (rstd ** 3) * (dot / d)
+    dot = np.sum(dx_hat * x, axis=-1, keepdims=True, dtype=dt)
+    dx = (dx_hat * rstd - x * (rstd ** 3) * (dot / d)).astype(dt, copy=False)
     return dx, dgamma
 
 
 class FP4ResidualMLP:
-    """3-block Residual RMSNorm + SwiGLU-style MLP trained with authentic FP4 forward/backward.
+    """3-block Residual RMSNorm + SiLU MLP trained with authentic FP4 forward/backward.
 
     All matrix dimensions (d=128, h=256) are exact multiples of both 16 (NVFP4) and 32 (MXFP4).
-    Also injects realistic heavy-tailed input features (Student-t + structured outlier channels)
-    modeling LLM activation outliers.
+    Parameters default to genuine IEEE `np.float32` so the FP32 baseline executes in FP32.
     """
-    def __init__(self, d_in: int, d: int, h: int, n_blocks: int, n_classes: int, seed: int):
+    def __init__(
+        self,
+        d_in: int,
+        d: int,
+        h: int,
+        n_blocks: int,
+        n_classes: int,
+        seed: int,
+        dtype: np.dtype = np.float32,
+    ):
         rng = np.random.default_rng(seed)
         self.n_blocks = n_blocks
+        self.dtype = np.dtype(dtype)
         self.params: dict[str, np.ndarray] = {}
-        self.params["W_in"] = rng.normal(0.0, 1.0 / math.sqrt(d_in), size=(d_in, d))
+        self.params["W_in"] = rng.normal(0.0, 1.0 / math.sqrt(d_in), size=(d_in, d)).astype(self.dtype)
         for b in range(n_blocks):
-            self.params[f"g{b}"] = np.ones(d, dtype=np.float64)
-            self.params[f"W1_{b}"] = rng.normal(0.0, 1.0 / math.sqrt(d), size=(d, h))
-            self.params[f"W2_{b}"] = rng.normal(0.0, 1.0 / math.sqrt(h * n_blocks), size=(h, d))
-        self.params["g_out"] = np.ones(d, dtype=np.float64)
-        self.params["W_out"] = rng.normal(0.0, 1.0 / math.sqrt(d), size=(d, n_classes))
+            self.params[f"g{b}"] = np.ones(d, dtype=self.dtype)
+            self.params[f"W1_{b}"] = rng.normal(0.0, 1.0 / math.sqrt(d), size=(d, h)).astype(self.dtype)
+            self.params[f"W2_{b}"] = rng.normal(0.0, 1.0 / math.sqrt(h * n_blocks), size=(h, d)).astype(self.dtype)
+        self.params["g_out"] = np.ones(d, dtype=self.dtype)
+        self.params["W_out"] = rng.normal(0.0, 1.0 / math.sqrt(d), size=(d, n_classes)).astype(self.dtype)
 
     def forward_backward(
         self,
@@ -456,65 +541,73 @@ class FP4ResidualMLP:
         Y: np.ndarray,
         scheme: str,
         use_hadamard: bool,
-        rng: np.random.Generator,
+        rng_sr: np.random.Generator,
+        rng_had: np.random.Generator | None = None,
         training: bool = True,
     ) -> tuple[float, dict[str, np.ndarray]]:
         p = self.params
-        q_fwd = lambda arr: quantize_blocks(arr, scheme, use_hadamard=use_hadamard, stochastic=False, rng=rng)
-        q_bwd = lambda arr: quantize_blocks(arr, scheme, use_hadamard=use_hadamard, stochastic=True, rng=rng)
+        dt = self.dtype
+        q_fwd = lambda arr: quantize_blocks(arr, scheme, use_hadamard=use_hadamard, stochastic=False, rng=rng_sr, rng_had=rng_had)
+        q_bwd = lambda arr: quantize_blocks(arr, scheme, use_hadamard=use_hadamard, stochastic=True, rng=rng_sr, rng_had=rng_had)
 
         # Input projection (full precision embedding-equivalent layer)
-        h = X @ p["W_in"]
+        h = (X @ p["W_in"]).astype(dt, copy=False)
         caches = []
         for b in range(self.n_blocks):
             h_norm, rn_cache = rmsnorm_fwd(h, p[f"g{b}"])
             h_q = q_fwd(h_norm)
             W1_q = q_fwd(p[f"W1_{b}"])
-            z1 = h_q @ W1_q
+            z1 = (h_q @ W1_q).astype(dt, copy=False)
             a1 = silu(z1)
             a1_q = q_fwd(a1)
             W2_q = q_fwd(p[f"W2_{b}"])
-            out_b = a1_q @ W2_q
-            h = h + out_b
+            out_b = (a1_q @ W2_q).astype(dt, copy=False)
+            h = (h + out_b).astype(dt, copy=False)
             caches.append((rn_cache, h_q, W1_q, z1, a1_q, W2_q))
 
         h_out, rn_out_cache = rmsnorm_fwd(h, p["g_out"])
-        logits = h_out @ p["W_out"]
+        logits = (h_out @ p["W_out"]).astype(dt, copy=False)
         logits_shift = logits - np.max(logits, axis=-1, keepdims=True)
         exp_l = np.exp(logits_shift)
         probs = exp_l / np.sum(exp_l, axis=-1, keepdims=True)
         N = X.shape[0]
-        loss = float(-np.mean(np.log(np.maximum(probs[np.arange(N), Y], 1e-12))))
+        loss = float(-np.mean(np.log(np.maximum(probs[np.arange(N), Y].astype(np.float64), 1e-12))))
         if not training:
             return loss, {}
 
         grads: dict[str, np.ndarray] = {}
-        dlogits = probs
-        dlogits[np.arange(N), Y] -= 1.0
-        dlogits /= N
+        dlogits = probs.astype(dt, copy=True)
+        dlogits[np.arange(N), Y] -= np.array(1.0, dtype=dt)
+        dlogits /= np.array(N, dtype=dt)
 
-        grads["W_out"] = h_out.T @ dlogits
-        dh_out = dlogits @ p["W_out"].T
+        grads["W_out"] = (h_out.T @ dlogits).astype(dt, copy=False)
+        dh_out = (dlogits @ p["W_out"].T).astype(dt, copy=False)
         dh, grads["g_out"] = rmsnorm_bwd(dh_out, rn_out_cache)
 
         for b in reversed(range(self.n_blocks)):
             rn_cache, h_q, W1_q, z1, a1_q, W2_q = caches[b]
             # Authentic unbiased FP4 Stochastic Rounding on backward incoming activation gradient!
             dy2 = q_bwd(dh)
-            grads[f"W2_{b}"] = a1_q.T @ dy2
-            da1 = dy2 @ W2_q.T
-            dz1 = da1 * silu_grad(z1)
+            grads[f"W2_{b}"] = (a1_q.T @ dy2).astype(dt, copy=False)
+            da1 = (dy2 @ W2_q.T).astype(dt, copy=False)
+            dz1 = (da1 * silu_grad(z1)).astype(dt, copy=False)
             dz1_q = q_bwd(dz1)
-            grads[f"W1_{b}"] = h_q.T @ dz1_q
-            dh_norm = dz1_q @ W1_q.T
+            grads[f"W1_{b}"] = (h_q.T @ dz1_q).astype(dt, copy=False)
+            dh_norm = (dz1_q @ W1_q.T).astype(dt, copy=False)
             dh_res, grads[f"g{b}"] = rmsnorm_bwd(dh_norm, rn_cache)
-            dh = dh + dh_res
+            dh = (dh + dh_res).astype(dt, copy=False)
 
-        grads["W_in"] = X.T @ dh
+        grads["W_in"] = (X.T @ dh).astype(dt, copy=False)
         return loss, grads
 
 
-def make_outlier_teacher_dataset(n_samples: int, d_in: int, n_classes: int, seed: int):
+def make_outlier_teacher_dataset(
+    n_samples: int,
+    d_in: int,
+    n_classes: int,
+    seed: int,
+    dtype: np.dtype = np.float32,
+):
     """Heavy-tailed teacher classification benchmark with realistic Transformer-like outlier channels.
 
     Inputs combine Gaussian bulk features with heavy-tailed outlier channels (8x magnitude spikes)
@@ -522,45 +615,42 @@ def make_outlier_teacher_dataset(n_samples: int, d_in: int, n_classes: int, seed
     """
     rng = np.random.default_rng(seed)
     X = rng.standard_normal((n_samples, d_in))
-    # Inject 4 persistent outlier channels (analogous to LLM emergent outlier features)
     outlier_cols = [0, 16, 32, 48]
     for col in outlier_cols:
         X[:, col] *= 8.0
-    # Deterministic fixed teacher weights (shared across train/val via dedicated seed)
     trng = np.random.default_rng(99991)
     Wt1 = trng.normal(0.0, 1.0 / math.sqrt(d_in), size=(d_in, 128))
     Wt2 = trng.normal(0.0, 1.0 / math.sqrt(128), size=(128, n_classes))
-    # Teacher depends on BOTH bulk channels and outlier channels (normalized so bulk matters!)
     X_bal = X.copy()
     for col in outlier_cols:
         X_bal[:, col] /= 8.0
     logits = silu(X_bal @ Wt1) @ Wt2
     Y = np.argmax(logits, axis=-1)
-    return X, Y
+    return X.astype(dtype), Y
 
 
 def run_experiment_3() -> dict:
-    print("\n=== Experiment 3: 3-Block Residual RMSNorm+SiLU FP4 Neural Training Benchmark ===")
+    print("\n=== Experiment 3: 3-Block Residual RMSNorm+SiLU FP4 Neural Training Benchmark (True FP32) ===")
     d_in, d, h, n_blocks, n_classes = 64, 128, 256, 3, 16
-    # Analytic gradient sanity check in FP32
-    chk_model = FP4ResidualMLP(d_in, d, h, n_blocks, n_classes, seed=7)
-    Xc, Yc = make_outlier_teacher_dataset(16, d_in, n_classes, seed=8)
+    # Analytic gradient sanity check in FP64 (for 1e-11 centered finite-difference precision)
+    chk_model = FP4ResidualMLP(d_in, d, h, n_blocks, n_classes, seed=7, dtype=np.float64)
+    Xc, Yc = make_outlier_teacher_dataset(16, d_in, n_classes, seed=8, dtype=np.float64)
     rng_chk = np.random.default_rng(9)
-    _, g_an = chk_model.forward_backward(Xc, Yc, "fp32_baseline", False, rng_chk, training=True)
+    _, g_an = chk_model.forward_backward(Xc, Yc, "fp32_baseline", False, rng_chk, rng_chk, training=True)
     eps = 1e-5
     orig = chk_model.params["W1_1"][0, 0]
     chk_model.params["W1_1"][0, 0] = orig + eps
-    lp, _ = chk_model.forward_backward(Xc, Yc, "fp32_baseline", False, rng_chk, training=False)
+    lp, _ = chk_model.forward_backward(Xc, Yc, "fp32_baseline", False, rng_chk, rng_chk, training=False)
     chk_model.params["W1_1"][0, 0] = orig - eps
-    lm, _ = chk_model.forward_backward(Xc, Yc, "fp32_baseline", False, rng_chk, training=False)
+    lm, _ = chk_model.forward_backward(Xc, Yc, "fp32_baseline", False, rng_chk, rng_chk, training=False)
     chk_model.params["W1_1"][0, 0] = orig
     fd = (lp - lm) / (2 * eps)
     grad_err = abs(fd - g_an["W1_1"][0, 0])
     assert grad_err < 1e-6, f"Gradient check failed: {grad_err}"
-    print(f"  [OK] Analytic backprop finite-difference check passed (err = {grad_err:.2e})")
+    print(f"  [OK] Analytic backprop finite-difference check passed in FP64 (err = {grad_err:.2e})")
 
-    X_train, Y_train = make_outlier_teacher_dataset(32768, d_in, n_classes, seed=42001)
-    X_val, Y_val = make_outlier_teacher_dataset(2048, d_in, n_classes, seed=42002)
+    X_train, Y_train = make_outlier_teacher_dataset(32768, d_in, n_classes, seed=42001, dtype=np.float32)
+    X_val, Y_val = make_outlier_teacher_dataset(2048, d_in, n_classes, seed=42002, dtype=np.float32)
 
     n_steps = 260
     batch_size = 96
@@ -572,6 +662,7 @@ def run_experiment_3() -> dict:
         ("MXFP4-OCP", "mxfp4_ocp", False),
         ("MXFP4-OCP + H32", "mxfp4_ocp", True),
         ("NVFP4-Max6", "nvfp4_max6", False),
+        ("NVFP4-Max6 + H16", "nvfp4_max6", True),
         ("NVFP4-4/6 (MIT)", "nvfp4_4over6", False),
         ("NVFP4-QuadAnchor (Unbiased SR)", "nvfp4_quad_anchor", False),
         ("NVFP4-QuadAnchor + H16", "nvfp4_quad_anchor", True),
@@ -580,11 +671,13 @@ def run_experiment_3() -> dict:
 
     summary = {
         "architecture": {
-            "model": "3-Block Residual RMSNorm+SiLU MLP (all FP4 layers multiples of 16 and 32)",
+            "model": "3-Block Residual RMSNorm+SiLU MLP (true float32 baseline; all FP4 layers multiples of 16 and 32)",
+            "baseline_dtype": "float32",
+            "rng_separation": "independent rng_batch (shared identical minibatches across configs), rng_had, rng_sr",
             "d_in": d_in, "d_model": d, "d_hidden": h, "n_blocks": n_blocks,
             "n_classes": n_classes, "n_steps": n_steps, "batch_size": batch_size,
             "seeds": seeds, "n_train": int(X_train.shape[0]), "n_val": int(X_val.shape[0]),
-            "grad_check_err": grad_err,
+            "grad_check_err_fp64": grad_err,
         },
         "eval_steps": list(range(0, n_steps + 1, eval_every)),
         "configs": {},
@@ -595,42 +688,46 @@ def run_experiment_3() -> dict:
         seed_curves = []
         seed_accs = []
         for sd in seeds:
-            model = FP4ResidualMLP(d_in, d, h, n_blocks, n_classes, seed=sd)
-            rng = np.random.default_rng(sd + 777)
-            m_adam = {k: np.zeros_like(v) for k, v in model.params.items()}
-            v_adam = {k: np.zeros_like(v) for k, v in model.params.items()}
-            lr = 3.5e-3
-            b1, b2, eps_a, wd = 0.9, 0.999, 1e-8, 1e-2
+            model = FP4ResidualMLP(d_in, d, h, n_blocks, n_classes, seed=sd, dtype=np.float32)
+            # Strictly separated RNG streams: every config sees the EXACT SAME minibatch sequence!
+            rng_batch = np.random.default_rng(sd + 1000)
+            rng_had = np.random.default_rng(sd + 2000)
+            rng_sr = np.random.default_rng(sd + 3000)
+            m_adam = {k: np.zeros_like(v, dtype=np.float32) for k, v in model.params.items()}
+            v_adam = {k: np.zeros_like(v, dtype=np.float32) for k, v in model.params.items()}
+            lr = np.float32(3.5e-3)
+            b1, b2, eps_a, wd = np.float32(0.9), np.float32(0.999), np.float32(1e-8), np.float32(1e-2)
 
             curve = []
-            vl0, _ = model.forward_backward(X_val, Y_val, scheme, had, rng, training=False)
+            vl0, _ = model.forward_backward(X_val, Y_val, scheme, had, rng_sr, rng_had, training=False)
             curve.append(vl0)
 
             for step in range(1, n_steps + 1):
-                idx = rng.integers(0, X_train.shape[0], size=batch_size)
-                _, grads = model.forward_backward(X_train[idx], Y_train[idx], scheme, had, rng, training=True)
-                # Global grad norm clip = 1.0
-                gnorm = math.sqrt(sum(float(np.sum(g ** 2)) for g in grads.values()))
-                clip = min(1.0, 1.0 / max(gnorm, 1e-12))
+                idx = rng_batch.integers(0, X_train.shape[0], size=batch_size)
+                _, grads = model.forward_backward(X_train[idx], Y_train[idx], scheme, had, rng_sr, rng_had, training=True)
+                gnorm = math.sqrt(sum(float(np.sum(g.astype(np.float64) ** 2)) for g in grads.values()))
+                clip = np.float32(min(1.0, 1.0 / max(gnorm, 1e-12)))
+                bc1 = np.float32(1.0 - (0.9 ** step))
+                bc2 = np.float32(1.0 - (0.999 ** step))
                 for k, param in model.params.items():
-                    g = grads[k] * clip
-                    m_adam[k] = b1 * m_adam[k] + (1.0 - b1) * g
-                    v_adam[k] = b2 * v_adam[k] + (1.0 - b2) * (g ** 2)
-                    m_hat = m_adam[k] / (1.0 - b1 ** step)
-                    v_hat = v_adam[k] / (1.0 - b2 ** step)
-                    param -= lr * (m_hat / (np.sqrt(v_hat) + eps_a) + wd * param)
+                    g = (grads[k] * clip).astype(np.float32, copy=False)
+                    m_adam[k] = (b1 * m_adam[k] + (np.float32(1.0) - b1) * g).astype(np.float32, copy=False)
+                    v_adam[k] = (b2 * v_adam[k] + (np.float32(1.0) - b2) * (g ** 2)).astype(np.float32, copy=False)
+                    m_hat = m_adam[k] / bc1
+                    v_hat = v_adam[k] / bc2
+                    param -= (lr * (m_hat / (np.sqrt(v_hat) + eps_a) + wd * param)).astype(np.float32, copy=False)
                 if step % eval_every == 0:
-                    vl, _ = model.forward_backward(X_val, Y_val, scheme, had, rng, training=False)
+                    vl, _ = model.forward_backward(X_val, Y_val, scheme, had, rng_sr, rng_had, training=False)
                     curve.append(vl)
 
             # Final validation accuracy
             h_eval = X_val @ model.params["W_in"]
             for b in range(model.n_blocks):
                 hn, _ = rmsnorm_fwd(h_eval, model.params[f"g{b}"])
-                hq = quantize_blocks(hn, scheme, use_hadamard=had, stochastic=False, rng=rng)
-                w1q = quantize_blocks(model.params[f"W1_{b}"], scheme, use_hadamard=had, stochastic=False, rng=rng)
-                a1q = quantize_blocks(silu(hq @ w1q), scheme, use_hadamard=had, stochastic=False, rng=rng)
-                w2q = quantize_blocks(model.params[f"W2_{b}"], scheme, use_hadamard=had, stochastic=False, rng=rng)
+                hq = quantize_blocks(hn, scheme, use_hadamard=had, stochastic=False, rng=rng_sr, rng_had=rng_had)
+                w1q = quantize_blocks(model.params[f"W1_{b}"], scheme, use_hadamard=had, stochastic=False, rng=rng_sr, rng_had=rng_had)
+                a1q = quantize_blocks(silu(hq @ w1q), scheme, use_hadamard=had, stochastic=False, rng=rng_sr, rng_had=rng_had)
+                w2q = quantize_blocks(model.params[f"W2_{b}"], scheme, use_hadamard=had, stochastic=False, rng=rng_sr, rng_had=rng_had)
                 h_eval = h_eval + a1q @ w2q
             ho, _ = rmsnorm_fwd(h_eval, model.params["g_out"])
             preds = np.argmax(ho @ model.params["W_out"], axis=-1)
@@ -784,26 +881,28 @@ def generate_figures(exp1: dict, exp2: dict, exp3: dict) -> None:
     plt.close(fig)
 
     # --- Figure 4: 3-Block Residual FP4 Neural Training Curves (2-Panel Full + Zoomed) ---
-    fig, (axL, axR) = plt.subplots(1, 2, figsize=(7.6, 3.65), gridspec_kw={"width_ratios": [1.05, 1.15]})
+    fig, (axL, axR) = plt.subplots(1, 2, figsize=(7.6, 3.75), gridspec_kw={"width_ratios": [1.02, 1.18]})
     steps = np.array(exp3["eval_steps"])
     styles = [
-        ("FP32 Baseline", "#111827", "--", 1.9, "FP32 (58.9%)"),
-        ("MXFP4-OCP", "#dc2626", "-", 1.5, "MXFP4-OCP (56.9%)"),
-        ("MXFP4-OCP + H32", "#2563eb", "-", 1.5, "MXFP4+H32 (58.4%)"),
-        ("NVFP4-Max6", "#d97706", "-", 1.5, "NVFP4-Max6 (57.0%)"),
-        ("NVFP4-4/6 (MIT)", "#7c3aed", "-", 1.5, "NVFP4-4/6 (56.9%)"),
-        ("NVFP4-QuadAnchor (Unbiased SR)", "#10b981", "-", 1.7, "QuadAnchor (57.1%)"),
-        ("NVFP4-QuadAnchor + H16", "#047857", "-", 2.1, "QuadAnchor+H16 (58.9%)"),
-        ("QuadAnchor (Biased-SR Ablation)", "#9f1239", ":", 1.6, "Quad Biased-SR (57.7%)"),
+        ("FP32 Baseline", "#111827", "--", 1.9, "FP32"),
+        ("MXFP4-OCP", "#dc2626", "-", 1.4, "MXFP4-OCP"),
+        ("MXFP4-OCP + H32", "#2563eb", "-", 1.5, "MXFP4+H32"),
+        ("NVFP4-Max6", "#d97706", "-", 1.4, "NVFP4-Max6"),
+        ("NVFP4-Max6 + H16", "#b45309", "-.", 1.5, "NVFP4-Max6+H16"),
+        ("NVFP4-4/6 (MIT)", "#7c3aed", "-", 1.4, "NVFP4-4/6"),
+        ("NVFP4-QuadAnchor (Unbiased SR)", "#10b981", "-", 1.6, "QuadAnchor"),
+        ("NVFP4-QuadAnchor + H16", "#047857", "-", 2.1, "QuadAnchor+H16"),
+        ("QuadAnchor (Biased-SR Ablation)", "#9f1239", ":", 1.5, "Quad Biased-SR"),
     ]
-    for label, col, ls, lw, short_lbl in styles:
+    for label, col, ls, lw, short_prefix in styles:
         cfg = exp3["configs"][label]
+        short_lbl = f"{short_prefix} ({100.0 * cfg['final_mean_acc']:.1f}%)"
         m = np.array(cfg["mean_val_loss"])
         s = np.array(cfg["std_val_loss"])
         axL.plot(steps, m, color=col, ls=ls, lw=lw, label=short_lbl)
-        axL.fill_between(steps, m - s, m + s, color=col, alpha=0.09)
+        axL.fill_between(steps, m - s, m + s, color=col, alpha=0.08)
         axR.plot(steps[4:], m[4:], color=col, ls=ls, lw=lw, label=short_lbl)
-        axR.fill_between(steps[4:], m[4:] - s[4:], m[4:] + s[4:], color=col, alpha=0.11)
+        axR.fill_between(steps[4:], m[4:] - s[4:], m[4:] + s[4:], color=col, alpha=0.10)
 
     axL.set_xlabel("Training Step")
     axL.set_ylabel("Validation Cross-Entropy Loss")
@@ -811,9 +910,9 @@ def generate_figures(exp1: dict, exp2: dict, exp3: dict) -> None:
     axR.set_xlabel("Training Step")
     axR.set_ylabel("Validation Loss (Zoomed)")
     axR.set_title("(b) Convergence Phase (Steps 80-260)")
-    axR.set_ylim(1.16, 1.46)
-    axR.legend(loc="upper right", frameon=True, framealpha=0.93, fontsize=7.0)
-    fig.suptitle("3-Block Residual RMSNorm+SiLU FP4 Training Under 8x Outlier Channels (3 Seeds)", fontsize=10.0)
+    axR.set_ylim(1.15, 1.48)
+    axR.legend(loc="upper right", frameon=True, framealpha=0.93, fontsize=6.7)
+    fig.suptitle("3-Block Residual RMSNorm+SiLU FP4 Training Under 8x Outlier Channels (True FP32, 3 Seeds)", fontsize=9.8)
     fig.tight_layout(rect=[0.0, 0.0, 1.0, 0.94])
     fig.savefig(PAPER_DIR / "fig4_fp4_neural_training.pdf")
     plt.close(fig)
@@ -822,6 +921,8 @@ def generate_figures(exp1: dict, exp2: dict, exp3: dict) -> None:
 
 def main() -> None:
     print(f"Running Local NumPy FP4 Benchmark (NumPy {np.__version__})")
+    self_check_e4m3fn_rne()
+    print("[SELF-CHECK] FP8 E4M3FN RNE tie-to-even-code verified across all 125/125 midpoints!")
     exp1 = run_experiment_1()
     exp2 = run_experiment_2()
     exp3 = run_experiment_3()
