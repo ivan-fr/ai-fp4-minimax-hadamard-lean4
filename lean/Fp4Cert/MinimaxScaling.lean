@@ -1680,6 +1680,362 @@ theorem quad_anchor_guard_necessary_witness :
   · rw [hmax_clip]; exact hbud_lt1
   · rw [hsel_eq, hmax_mm]; exact h12_le_bud
 
+/-- **Theorem 5c (Necessity of the `ℓ_∞` Guard on the FULL Real 4-Anchor Hardware Pool)**:
+    On the concrete 16-element block `xs = [7, 3, ..., 3]` (`M = 7`, normal `E4M3FN` domain),
+    the exact four hardware `E4M3FN` `QuadAnchor` candidates are:
+    - `sMax4 = e4m3fnScale 62 = 7/4` (`max4_rne`: `7/4 = 1.75` exact), `SSE = 135/64`, `maxErr = 3/8`;
+    - `sMm   = e4m3fnScale 61 = 13/8` (`minimax_e4m3_ceil`), `SSE = 19/16 = 76/64`, `maxErr = 1/2`;
+    - `sMax6 = e4m3fnScale 57 = 9/8` (`max6_rne`: `rne(7/6) = 9/8`), `SSE = 139/64`, `maxErr = 3/8`;
+    - `sClip = e4m3fnScale 56 = 1` (`clip7_rne`: `7/7 = 1` exact), `SSE = 1 = 64/64`, `maxErr = 1`.
+    Unconstrained min-MSE over ALL FOUR real anchors strictly selects `sClip = 1` (lowest SSE
+    across all 4 anchors), which strictly violates `9/73` (`1 > 63/73`), whereas
+    `selectGuardedScale ((9/73)*7) sMm xs [sMax4, sMm, sMax6, sClip]` rejects `sClip`, compares
+    all three feasible anchors, and selects `sMm = 13/8` with `blockMaxErr ≤ (9/73)*7`! -/
+theorem quad_anchor_guard_necessary_real4_witness :
+    let xs : List K := ofNat K 7 :: List.replicate 15 (ofNat K 3)
+    let sMax4 : K := (e4m3fnScale 62).toField K
+    let sMm : K := (e4m3fnScale 61).toField K
+    let sMax6 : K := (e4m3fnScale 57).toField K
+    let sClip : K := (e4m3fnScale 56).toField K
+    let budget : K := (ofNat K 9 / ofNat K 73) * ofNat K 7
+    let pool : List K := [sMax4, sMm, sMax6, sClip]
+    blockSumSqErr sClip xs < blockSumSqErr sMm xs ∧
+    blockSumSqErr sClip xs < blockSumSqErr sMax4 xs ∧
+    blockSumSqErr sClip xs < blockSumSqErr sMax6 xs ∧
+    budget < blockMaxErr sClip xs ∧
+    selectGuardedScale budget sMm xs pool = sMm ∧
+    blockMaxErr (selectGuardedScale budget sMm xs pool) xs ≤ budget := by
+  have hs62 : (e4m3fnScale 62).toField K = ofNat K 7 / ofNat K 4 := by
+    have h := QRat.eqB_sound (K := K) (by decide : QRat.eqB (e4m3fnScale 62) (QRat.mkNorm 7 4 (by omega)) = true)
+    rwa [QRat.mkNorm_toField] at h
+  have hs61 : (e4m3fnScale 61).toField K = ofNat K 13 / ofNat K 8 := by
+    have h := QRat.eqB_sound (K := K) (by decide : QRat.eqB (e4m3fnScale 61) (QRat.mkNorm 13 8 (by omega)) = true)
+    rwa [QRat.mkNorm_toField] at h
+  have hs57 : (e4m3fnScale 57).toField K = ofNat K 9 / ofNat K 8 := by
+    have h := QRat.eqB_sound (K := K) (by decide : QRat.eqB (e4m3fnScale 57) (QRat.mkNorm 9 8 (by omega)) = true)
+    rwa [QRat.mkNorm_toField] at h
+  have hs56 : (e4m3fnScale 56).toField K = ofNat K 1 := by
+    have h := QRat.eqB_sound (K := K) (by decide : QRat.eqB (e4m3fnScale 56) (QRat.ofInt 1) = true)
+    rwa [QRat.toField_ofInt] at h
+  have h2 : (0 : K) < ofNat K 2 := ofNat_pos (by omega)
+  have h3 : (0 : K) < ofNat K 3 := ofNat_pos (by omega)
+  have h4 : (0 : K) < ofNat K 4 := ofNat_pos (by omega)
+  have h7 : (0 : K) < ofNat K 7 := ofNat_pos (by omega)
+  have h8 : (0 : K) < ofNat K 8 := ofNat_pos (by omega)
+  have h9 : (0 : K) < ofNat K 9 := ofNat_pos (by omega)
+  have h13 : (0 : K) < ofNat K 13 := ofNat_pos (by omega)
+  have h16 : (0 : K) < ofNat K 16 := ofNat_pos (by omega)
+  have h64 : (0 : K) < ofNat K 64 := ofNat_pos (by omega)
+  have h73 : (0 : K) < ofNat K 73 := ofNat_pos (by omega)
+  have h74 : (0 : K) < ofNat K 7 / ofNat K 4 := div_pos h7 h4
+  have h98 : (0 : K) < ofNat K 9 / ofNat K 8 := div_pos h9 h8
+  have h138 : (0 : K) < ofNat K 13 / ofNat K 8 := div_pos h13 h8
+  -- Reuse replicate SSE/max helpers
+  have hrep_sse : ∀ (s a d : K) (n : Nat),
+      s * qE2M1 (a / s) - a = d →
+      blockSumSqErr s (List.replicate n a) = ofNat K n * (d * d) := by
+    intro s a d n hd
+    induction n with
+    | zero => simp [blockSumSqErr, ofNat_zero, zero_mul]
+    | succ k ih =>
+      simp only [List.replicate_succ, blockSumSqErr, hd, ih]
+      have hk1 : ofNat K (k + 1) = ofNat K 1 + ofNat K k := by rw [← ofNat_add]; congr 1; omega
+      rw [hk1, right_distrib, ofNat_one, OrderedField.one_mul]
+  have hrep_max : ∀ (s a r : K) (n : Nat),
+      0 ≤ r → kabs (s * qE2M1 (a / s) - a) = r →
+      blockMaxErr s (List.replicate (n + 1) a) = r := by
+    intro s a r n hr hd
+    induction n with
+    | zero =>
+      simp only [List.replicate_succ, List.replicate_zero, blockMaxErr, hd]
+      unfold kmax
+      by_cases h0 : r ≤ 0
+      · have hr0 : r = 0 := OrderedField.le_antisymm h0 hr; simp [hr0]
+      · simp [h0]
+    | succ k ih =>
+      simp only [List.replicate_succ, blockMaxErr, hd] at ih ⊢
+      rw [ih]; unfold kmax; simp [OrderedField.le_refl]
+  -- Evaluate residuals for sMax4 = 7/4: 7/(7/4) = 4 -> 4 (err 0), 3/(7/4) = 12/7 -> 3/2 (err -3/8)
+  have hdiv_7_74 : ofNat K 7 / (ofNat K 7 / ofNat K 4) = ofNat K 4 := by
+    apply mul_right_cancel (ne_of_gt h74)
+    rw [div_mul_cancel _ (ne_of_gt h74), OrderedField.mul_comm (ofNat K 4), div_mul_cancel _ (ne_of_gt h4)]
+  have hdiv_3_74 : ofNat K 3 / (ofNat K 7 / ofNat K 4) = ofNat K 12 / ofNat K 7 := by
+    rw [div_eq_div_iff_pos h74 h7]
+    apply mul_right_cancel (ne_of_gt h4)
+    have hR : ofNat K 12 * (ofNat K 7 / ofNat K 4) * ofNat K 4 =
+              ofNat K 12 * ((ofNat K 7 / ofNat K 4) * ofNat K 4) := by ac_rfl
+    rw [hR, div_mul_cancel _ (ne_of_gt h4), ← ofNat_mul, ← ofNat_mul, ← ofNat_mul]
+  have hq4 : qE2M1 (ofNat K 4) = ofNat K 4 := by
+    unfold qE2M1 qE2M1Pos
+    have h0 : (0 : K) ≤ ofNat K 4 := ofNat_nonneg 4
+    have n1 : ¬ (ofNat K 4 ≤ ofNat K 1 / ofNat K 4) := not_le_of_lt (qr_lt_ofNat' 1 4 4 (by omega) (by omega))
+    have n2 : ¬ (ofNat K 4 < ofNat K 3 / ofNat K 4) := not_lt_of_le (le_of_lt (qr_lt_ofNat' 3 4 4 (by omega) (by omega)))
+    have n3 : ¬ (ofNat K 4 ≤ ofNat K 5 / ofNat K 4) := not_le_of_lt (qr_lt_ofNat' 5 4 4 (by omega) (by omega))
+    have n4 : ¬ (ofNat K 4 < ofNat K 7 / ofNat K 4) := not_lt_of_le (le_of_lt (qr_lt_ofNat' 7 4 4 (by omega) (by omega)))
+    have n5 : ¬ (ofNat K 4 ≤ ofNat K 5 / ofNat K 2) := not_le_of_lt (qr_lt_ofNat' 5 2 4 (by omega) (by omega))
+    have n6 : ¬ (ofNat K 4 < ofNat K 7 / ofNat K 2) := not_lt_of_le (le_of_lt (qr_lt_ofNat' 7 2 4 (by omega) (by omega)))
+    have hle5 : ofNat K 4 ≤ ofNat K 5 := ofNat_le_of_le (by omega)
+    simp only [h0, n1, n2, n3, n4, n5, n6, hle5, ↓reduceIte]
+  have hq12_7 : qE2M1 (ofNat K 12 / ofNat K 7) = ofNat K 3 / ofNat K 2 := by
+    unfold qE2M1 qE2M1Pos
+    have h0 : (0 : K) ≤ ofNat K 12 / ofNat K 7 := div_nonneg (ofNat_nonneg 12) h7
+    have n1 : ¬ (ofNat K 12 / ofNat K 7 ≤ ofNat K 1 / ofNat K 4) := not_le_of_lt (qr_lt' (by omega) (by omega) (by omega))
+    have n2 : ¬ (ofNat K 12 / ofNat K 7 < ofNat K 3 / ofNat K 4) := not_lt_of_le (le_of_lt (qr_lt' (by omega) (by omega) (by omega)))
+    have n3 : ¬ (ofNat K 12 / ofNat K 7 ≤ ofNat K 5 / ofNat K 4) := not_le_of_lt (qr_lt' (by omega) (by omega) (by omega))
+    have hlt4 : ofNat K 12 / ofNat K 7 < ofNat K 7 / ofNat K 4 := qr_lt' (by omega) (by omega) (by omega)
+    simp only [h0, n1, n2, n3, hlt4, ↓reduceIte]
+  have hd_max4_7 : (ofNat K 7 / ofNat K 4) * qE2M1 (ofNat K 7 / (ofNat K 7 / ofNat K 4)) - ofNat K 7 = 0 := by
+    rw [hdiv_7_74, hq4, div_mul_cancel _ (ne_of_gt h4), sub_self]
+  have hd_max4_3 : (ofNat K 7 / ofNat K 4) * qE2M1 (ofNat K 3 / (ofNat K 7 / ofNat K 4)) - ofNat K 3 =
+                   -(ofNat K 3 / ofNat K 8) := by
+    rw [hdiv_3_74, hq12_7, div_mul_div (ne_of_gt h4) (ne_of_gt h2), ← ofNat_mul, ← ofNat_mul]
+    apply mul_right_cancel (ne_of_gt h8)
+    rw [right_distrib_sub, neg_mul, div_mul_cancel _ (ne_of_gt h8), div_mul_cancel _ (ne_of_gt h8), ← ofNat_mul]
+    have h24e : ofNat K 24 = ofNat K 21 + ofNat K 3 := by rw [← ofNat_add]
+    rw [h24e, OrderedField.sub_eq_add_neg, neg_add]
+    have hc : ofNat K 21 + (-(ofNat K 21) + -(ofNat K 3)) = -(ofNat K 3) + (ofNat K 21 + -(ofNat K 21)) := by ac_rfl
+    rw [hc, OrderedField.add_neg_cancel, add_zero]
+  have hsse_max4 : blockSumSqErr (ofNat K 7 / ofNat K 4) (ofNat K 7 :: List.replicate 15 (ofNat K 3)) =
+                   ofNat K 135 / ofNat K 64 := by
+    unfold blockSumSqErr; dsimp only
+    rw [hd_max4_7, hrep_sse _ _ _ 15 hd_max4_3, mul_zero, OrderedField.zero_add, neg_mul_neg,
+        div_mul_div (ne_of_gt h8) (ne_of_gt h8), ← ofNat_mul, ← ofNat_mul,
+        mul_div_assoc _ _ (ne_of_gt h64), ← ofNat_mul]
+  have hmax_max4 : blockMaxErr (ofNat K 7 / ofNat K 4) (ofNat K 7 :: List.replicate 15 (ofNat K 3)) =
+                   ofNat K 3 / ofNat K 8 := by
+    unfold blockMaxErr
+    rw [hd_max4_7, kabs_of_nonneg (OrderedField.le_refl 0)]
+    have h38 : blockMaxErr (ofNat K 7 / ofNat K 4) (List.replicate 15 (ofNat K 3)) = ofNat K 3 / ofNat K 8 :=
+      hrep_max _ _ (ofNat K 3 / ofNat K 8) 14 (div_nonneg (ofNat_nonneg 3) h8)
+        (by rw [hd_max4_3, kabs_neg, kabs_of_nonneg (div_nonneg (ofNat_nonneg 3) h8)])
+    rw [h38]; unfold kmax
+    simp [div_nonneg (ofNat_nonneg 3) h8]
+  -- Evaluate residuals for sMax6 = 9/8: 7/(9/8) = 56/9 -> 6 (err -1/4), 3/(9/8) = 8/3 -> 3 (err +3/8)
+  have hdiv_7_98 : ofNat K 7 / (ofNat K 9 / ofNat K 8) = ofNat K 56 / ofNat K 9 := by
+    rw [div_eq_div_iff_pos h98 h9]
+    apply mul_right_cancel (ne_of_gt h8)
+    have hR : ofNat K 56 * (ofNat K 9 / ofNat K 8) * ofNat K 8 =
+              ofNat K 56 * ((ofNat K 9 / ofNat K 8) * ofNat K 8) := by ac_rfl
+    rw [hR, div_mul_cancel _ (ne_of_gt h8), ← ofNat_mul, ← ofNat_mul, ← ofNat_mul]
+  have hdiv_3_98 : ofNat K 3 / (ofNat K 9 / ofNat K 8) = ofNat K 8 / ofNat K 3 := by
+    rw [div_eq_div_iff_pos h98 h3]
+    apply mul_right_cancel (ne_of_gt h8)
+    have hR : ofNat K 8 * (ofNat K 9 / ofNat K 8) * ofNat K 8 =
+              ofNat K 8 * ((ofNat K 9 / ofNat K 8) * ofNat K 8) := by ac_rfl
+    rw [hR, div_mul_cancel _ (ne_of_gt h8), ← ofNat_mul, ← ofNat_mul, ← ofNat_mul]
+  have hq56_9 : qE2M1 (ofNat K 56 / ofNat K 9) = ofNat K 6 := by
+    unfold qE2M1 qE2M1Pos
+    have h0 : (0 : K) ≤ ofNat K 56 / ofNat K 9 := div_nonneg (ofNat_nonneg 56) h9
+    have n1 : ¬ (ofNat K 56 / ofNat K 9 ≤ ofNat K 1 / ofNat K 4) := not_le_of_lt (qr_lt' (by omega) (by omega) (by omega))
+    have n2 : ¬ (ofNat K 56 / ofNat K 9 < ofNat K 3 / ofNat K 4) := not_lt_of_le (le_of_lt (qr_lt' (by omega) (by omega) (by omega)))
+    have n3 : ¬ (ofNat K 56 / ofNat K 9 ≤ ofNat K 5 / ofNat K 4) := not_le_of_lt (qr_lt' (by omega) (by omega) (by omega))
+    have n4 : ¬ (ofNat K 56 / ofNat K 9 < ofNat K 7 / ofNat K 4) := not_lt_of_le (le_of_lt (qr_lt' (by omega) (by omega) (by omega)))
+    have n5 : ¬ (ofNat K 56 / ofNat K 9 ≤ ofNat K 5 / ofNat K 2) := not_le_of_lt (qr_lt' (by omega) (by omega) (by omega))
+    have n6 : ¬ (ofNat K 56 / ofNat K 9 < ofNat K 7 / ofNat K 2) := not_lt_of_le (le_of_lt (qr_lt' (by omega) (by omega) (by omega)))
+    have n7 : ¬ (ofNat K 56 / ofNat K 9 ≤ ofNat K 5) := not_le_of_lt (by rw [lt_div_iff_pos h9, ← ofNat_mul]; exact ofNat_lt_of_lt (by omega))
+    simp only [h0, n1, n2, n3, n4, n5, n6, n7, ↓reduceIte]
+  have hq8_3 : qE2M1 (ofNat K 8 / ofNat K 3) = ofNat K 3 := by
+    unfold qE2M1 qE2M1Pos
+    have h0 : (0 : K) ≤ ofNat K 8 / ofNat K 3 := div_nonneg (ofNat_nonneg 8) h3
+    have n1 : ¬ (ofNat K 8 / ofNat K 3 ≤ ofNat K 1 / ofNat K 4) := not_le_of_lt (qr_lt' (by omega) (by omega) (by omega))
+    have n2 : ¬ (ofNat K 8 / ofNat K 3 < ofNat K 3 / ofNat K 4) := not_lt_of_le (le_of_lt (qr_lt' (by omega) (by omega) (by omega)))
+    have n3 : ¬ (ofNat K 8 / ofNat K 3 ≤ ofNat K 5 / ofNat K 4) := not_le_of_lt (qr_lt' (by omega) (by omega) (by omega))
+    have n4 : ¬ (ofNat K 8 / ofNat K 3 < ofNat K 7 / ofNat K 4) := not_lt_of_le (le_of_lt (qr_lt' (by omega) (by omega) (by omega)))
+    have n5 : ¬ (ofNat K 8 / ofNat K 3 ≤ ofNat K 5 / ofNat K 2) := not_le_of_lt (qr_lt' (by omega) (by omega) (by omega))
+    have hlt6 : ofNat K 8 / ofNat K 3 < ofNat K 7 / ofNat K 2 := qr_lt' (by omega) (by omega) (by omega)
+    simp only [h0, n1, n2, n3, n4, n5, hlt6, ↓reduceIte]
+  have hd_max6_7 : (ofNat K 9 / ofNat K 8) * qE2M1 (ofNat K 7 / (ofNat K 9 / ofNat K 8)) - ofNat K 7 =
+                   -(ofNat K 1 / ofNat K 4) := by
+    rw [hdiv_7_98, hq56_9]
+    apply mul_right_cancel (ne_of_gt h8)
+    rw [right_distrib_sub, neg_mul]
+    have hL : (ofNat K 9 / ofNat K 8) * ofNat K 6 * ofNat K 8 = ofNat K 54 := by
+      have r : (ofNat K 9 / ofNat K 8) * ofNat K 6 * ofNat K 8 =
+               ((ofNat K 9 / ofNat K 8) * ofNat K 8) * ofNat K 6 := by ac_rfl
+      rw [r, div_mul_cancel _ (ne_of_gt h8), ← ofNat_mul]
+    have hR : (ofNat K 1 / ofNat K 4) * ofNat K 8 = ofNat K 2 := by
+      have h8e : ofNat K 8 = ofNat K 4 * ofNat K 2 := by rw [← ofNat_mul]
+      rw [h8e, ← OrderedField.mul_assoc, div_mul_cancel _ (ne_of_gt h4), ofNat_one, OrderedField.one_mul]
+    rw [hL, hR, ← ofNat_mul]
+    have h56e : ofNat K 56 = ofNat K 54 + ofNat K 2 := by rw [← ofNat_add]
+    rw [h56e, OrderedField.sub_eq_add_neg, neg_add]
+    have hc : ofNat K 54 + (-(ofNat K 54) + -(ofNat K 2)) = -(ofNat K 2) + (ofNat K 54 + -(ofNat K 54)) := by ac_rfl
+    rw [hc, OrderedField.add_neg_cancel, add_zero]
+  have hd_max6_3 : (ofNat K 9 / ofNat K 8) * qE2M1 (ofNat K 3 / (ofNat K 9 / ofNat K 8)) - ofNat K 3 =
+                   ofNat K 3 / ofNat K 8 := by
+    rw [hdiv_3_98, hq8_3]
+    apply mul_right_cancel (ne_of_gt h8)
+    rw [right_distrib_sub, div_mul_cancel _ (ne_of_gt h8)]
+    have hL : (ofNat K 9 / ofNat K 8) * ofNat K 3 * ofNat K 8 = ofNat K 27 := by
+      have r : (ofNat K 9 / ofNat K 8) * ofNat K 3 * ofNat K 8 =
+               ((ofNat K 9 / ofNat K 8) * ofNat K 8) * ofNat K 3 := by ac_rfl
+      rw [r, div_mul_cancel _ (ne_of_gt h8), ← ofNat_mul]
+    rw [hL, ← ofNat_mul]
+    have h27e : ofNat K 3 + ofNat K 24 = ofNat K 27 := by rw [← ofNat_add]
+    rw [← h27e, add_sub_cancel]
+  have hsse_max6 : blockSumSqErr (ofNat K 9 / ofNat K 8) (ofNat K 7 :: List.replicate 15 (ofNat K 3)) =
+                   ofNat K 139 / ofNat K 64 := by
+    unfold blockSumSqErr; dsimp only
+    rw [hd_max6_7, hrep_sse _ _ _ 15 hd_max6_3, neg_mul_neg,
+        div_mul_div (ne_of_gt h4) (ne_of_gt h4), div_mul_div (ne_of_gt h8) (ne_of_gt h8),
+        ← ofNat_mul, ← ofNat_mul, ← ofNat_mul, ← ofNat_mul,
+        mul_div_assoc _ _ (ne_of_gt h64), ← ofNat_mul]
+    have h116 : ofNat K 1 / ofNat K 16 = ofNat K 4 / ofNat K 64 := by
+      rw [div_eq_div_iff_pos h16 h64, ← ofNat_mul, ← ofNat_mul]
+    rw [h116, div_add_div_same _ _ (ne_of_gt h64), ← ofNat_add]
+  have hmax_max6 : blockMaxErr (ofNat K 9 / ofNat K 8) (ofNat K 7 :: List.replicate 15 (ofNat K 3)) =
+                   ofNat K 3 / ofNat K 8 := by
+    unfold blockMaxErr
+    rw [hd_max6_7, kabs_neg, kabs_of_nonneg (div_nonneg (ofNat_nonneg 1) h4)]
+    have h38 : blockMaxErr (ofNat K 9 / ofNat K 8) (List.replicate 15 (ofNat K 3)) = ofNat K 3 / ofNat K 8 :=
+      hrep_max _ _ (ofNat K 3 / ofNat K 8) 14 (div_nonneg (ofNat_nonneg 3) h8)
+        (by rw [hd_max6_3, kabs_of_nonneg (div_nonneg (ofNat_nonneg 3) h8)])
+    rw [h38]; unfold kmax
+    have hle : ofNat K 1 / ofNat K 4 ≤ ofNat K 3 / ofNat K 8 := qr_le' (by omega) (by omega) (by omega)
+    simp [hle]
+  -- Reuse Theorem 5b facts for sClip = 1 and sMm = 13/8
+  have h5b := quad_anchor_guard_necessary_witness (K := K)
+  dsimp only at h5b
+  rw [hs56, hs61] at h5b
+  have hbud_eq : (ofNat K 9 / ofNat K 73) * ofNat K 7 = ofNat K 63 / ofNat K 73 := by
+    rw [OrderedField.mul_comm, mul_div_assoc _ _ (ne_of_gt h73), ← ofNat_mul]
+  -- Also pull exact SSEs of sClip = 1 (1) and sMm = 13/8 (19/16) directly via sound lemma + Theorem 5b
+  have hq7_1 : qE2M1 (ofNat K 7 / ofNat K 1) = ofNat K 6 := by
+    rw [ofNat_one, div_one]; unfold qE2M1 qE2M1Pos
+    have h07 : (0 : K) ≤ ofNat K 7 := ofNat_nonneg 7
+    have n1 : ¬ (ofNat K 7 ≤ ofNat K 1 / ofNat K 4) := not_le_of_lt (qr_lt_ofNat' 1 4 7 (by omega) (by omega))
+    have n2 : ¬ (ofNat K 7 < ofNat K 3 / ofNat K 4) := not_lt_of_le (le_of_lt (qr_lt_ofNat' 3 4 7 (by omega) (by omega)))
+    have n3 : ¬ (ofNat K 7 ≤ ofNat K 5 / ofNat K 4) := not_le_of_lt (qr_lt_ofNat' 5 4 7 (by omega) (by omega))
+    have n4 : ¬ (ofNat K 7 < ofNat K 7 / ofNat K 4) := not_lt_of_le (le_of_lt (qr_lt_ofNat' 7 4 7 (by omega) (by omega)))
+    have n5 : ¬ (ofNat K 7 ≤ ofNat K 5 / ofNat K 2) := not_le_of_lt (qr_lt_ofNat' 5 2 7 (by omega) (by omega))
+    have n6 : ¬ (ofNat K 7 < ofNat K 7 / ofNat K 2) := not_lt_of_le (le_of_lt (qr_lt_ofNat' 7 2 7 (by omega) (by omega)))
+    have n7 : ¬ (ofNat K 7 ≤ ofNat K 5) := not_le_of_lt (ofNat_lt_of_lt (by omega))
+    simp only [h07, n1, n2, n3, n4, n5, n6, n7, ↓reduceIte]
+  have hq3_1 : qE2M1 (ofNat K 3 / ofNat K 1) = ofNat K 3 := by
+    rw [ofNat_one, div_one]; unfold qE2M1 qE2M1Pos
+    have h03 : (0 : K) ≤ ofNat K 3 := ofNat_nonneg 3
+    have n1 : ¬ (ofNat K 3 ≤ ofNat K 1 / ofNat K 4) := not_le_of_lt (qr_lt_ofNat' 1 4 3 (by omega) (by omega))
+    have n2 : ¬ (ofNat K 3 < ofNat K 3 / ofNat K 4) := not_lt_of_le (le_of_lt (qr_lt_ofNat' 3 4 3 (by omega) (by omega)))
+    have n3 : ¬ (ofNat K 3 ≤ ofNat K 5 / ofNat K 4) := not_le_of_lt (qr_lt_ofNat' 5 4 3 (by omega) (by omega))
+    have n4 : ¬ (ofNat K 3 < ofNat K 7 / ofNat K 4) := not_lt_of_le (le_of_lt (qr_lt_ofNat' 7 4 3 (by omega) (by omega)))
+    have n5 : ¬ (ofNat K 3 ≤ ofNat K 5 / ofNat K 2) := not_le_of_lt (qr_lt_ofNat' 5 2 3 (by omega) (by omega))
+    have hlt6 : ofNat K 3 < ofNat K 7 / ofNat K 2 := by
+      rw [lt_div_iff_pos h2, ← ofNat_mul]; exact ofNat_lt_of_lt (by omega)
+    simp only [h03, n1, n2, n3, n4, n5, hlt6, ↓reduceIte]
+  have hsse_clip : blockSumSqErr (ofNat K 1) (ofNat K 7 :: List.replicate 15 (ofNat K 3)) = ofNat K 1 := by
+    have hd7 : ofNat K 1 * qE2M1 (ofNat K 7 / ofNat K 1) - ofNat K 7 = -(ofNat K 1) := by
+      rw [hq7_1, ofNat_one, OrderedField.one_mul]
+      have h7e : ofNat K 7 = ofNat K 6 + ofNat K 1 := by rw [← ofNat_add]
+      rw [h7e, OrderedField.sub_eq_add_neg, neg_add]
+      have hc : ofNat K 6 + (-(ofNat K 6) + -(ofNat K 1)) = -(ofNat K 1) + (ofNat K 6 + -(ofNat K 6)) := by ac_rfl
+      rw [hc, OrderedField.add_neg_cancel, add_zero, ofNat_one]
+    have hd3 : ofNat K 1 * qE2M1 (ofNat K 3 / ofNat K 1) - ofNat K 3 = 0 := by
+      rw [hq3_1, ofNat_one, OrderedField.one_mul, sub_self]
+    unfold blockSumSqErr; dsimp only
+    rw [hd7, hrep_sse _ _ _ 15 hd3, mul_zero, mul_zero, add_zero, neg_mul_neg, ofNat_one, mul_one]
+  have hsse_mm : blockSumSqErr (ofNat K 13 / ofNat K 8) (ofNat K 7 :: List.replicate 15 (ofNat K 3)) =
+                 ofNat K 19 / ofNat K 16 := by
+    have hdiv7 : ofNat K 7 / (ofNat K 13 / ofNat K 8) = ofNat K 56 / ofNat K 13 := by
+      rw [div_eq_div_iff_pos h138 h13]
+      apply mul_right_cancel (ne_of_gt h8)
+      have hR : ofNat K 56 * (ofNat K 13 / ofNat K 8) * ofNat K 8 =
+                ofNat K 56 * ((ofNat K 13 / ofNat K 8) * ofNat K 8) := by ac_rfl
+      rw [hR, div_mul_cancel _ (ne_of_gt h8), ← ofNat_mul, ← ofNat_mul, ← ofNat_mul]
+    have hdiv3 : ofNat K 3 / (ofNat K 13 / ofNat K 8) = ofNat K 24 / ofNat K 13 := by
+      rw [div_eq_div_iff_pos h138 h13]
+      apply mul_right_cancel (ne_of_gt h8)
+      have hR : ofNat K 24 * (ofNat K 13 / ofNat K 8) * ofNat K 8 =
+                ofNat K 24 * ((ofNat K 13 / ofNat K 8) * ofNat K 8) := by ac_rfl
+      rw [hR, div_mul_cancel _ (ne_of_gt h8), ← ofNat_mul, ← ofNat_mul, ← ofNat_mul]
+    have hq56 : qE2M1 (ofNat K 56 / ofNat K 13) = ofNat K 4 := by
+      unfold qE2M1 qE2M1Pos
+      have h0 : (0 : K) ≤ ofNat K 56 / ofNat K 13 := div_nonneg (ofNat_nonneg 56) h13
+      have n1 : ¬ (ofNat K 56 / ofNat K 13 ≤ ofNat K 1 / ofNat K 4) := not_le_of_lt (qr_lt' (by omega) (by omega) (by omega))
+      have n2 : ¬ (ofNat K 56 / ofNat K 13 < ofNat K 3 / ofNat K 4) := not_lt_of_le (le_of_lt (qr_lt' (by omega) (by omega) (by omega)))
+      have n3 : ¬ (ofNat K 56 / ofNat K 13 ≤ ofNat K 5 / ofNat K 4) := not_le_of_lt (qr_lt' (by omega) (by omega) (by omega))
+      have n4 : ¬ (ofNat K 56 / ofNat K 13 < ofNat K 7 / ofNat K 4) := not_lt_of_le (le_of_lt (qr_lt' (by omega) (by omega) (by omega)))
+      have n5 : ¬ (ofNat K 56 / ofNat K 13 ≤ ofNat K 5 / ofNat K 2) := not_le_of_lt (qr_lt' (by omega) (by omega) (by omega))
+      have n6 : ¬ (ofNat K 56 / ofNat K 13 < ofNat K 7 / ofNat K 2) := not_lt_of_le (le_of_lt (qr_lt' (by omega) (by omega) (by omega)))
+      have hle7 : ofNat K 56 / ofNat K 13 ≤ ofNat K 5 := qr_le_ofNat' 56 13 5 (by omega) (by omega)
+      simp only [h0, n1, n2, n3, n4, n5, n6, hle7, ↓reduceIte]
+    have hq24 : qE2M1 (ofNat K 24 / ofNat K 13) = ofNat K 2 := by
+      unfold qE2M1 qE2M1Pos
+      have h0 : (0 : K) ≤ ofNat K 24 / ofNat K 13 := div_nonneg (ofNat_nonneg 24) h13
+      have n1 : ¬ (ofNat K 24 / ofNat K 13 ≤ ofNat K 1 / ofNat K 4) := not_le_of_lt (qr_lt' (by omega) (by omega) (by omega))
+      have n2 : ¬ (ofNat K 24 / ofNat K 13 < ofNat K 3 / ofNat K 4) := not_lt_of_le (le_of_lt (qr_lt' (by omega) (by omega) (by omega)))
+      have n3 : ¬ (ofNat K 24 / ofNat K 13 ≤ ofNat K 5 / ofNat K 4) := not_le_of_lt (qr_lt' (by omega) (by omega) (by omega))
+      have n4 : ¬ (ofNat K 24 / ofNat K 13 < ofNat K 7 / ofNat K 4) := not_lt_of_le (le_of_lt (qr_lt' (by omega) (by omega) (by omega)))
+      have hle5 : ofNat K 24 / ofNat K 13 ≤ ofNat K 5 / ofNat K 2 := qr_le' (by omega) (by omega) (by omega)
+      simp only [h0, n1, n2, n3, n4, hle5, ↓reduceIte]
+    have hd7 : (ofNat K 13 / ofNat K 8) * qE2M1 (ofNat K 7 / (ofNat K 13 / ofNat K 8)) - ofNat K 7 =
+               -(ofNat K 1 / ofNat K 2) := by
+      rw [hdiv7, hq56]
+      apply mul_right_cancel (ne_of_gt h2)
+      rw [right_distrib_sub, neg_mul, div_mul_cancel _ (ne_of_gt h2)]
+      have h132 : (ofNat K 13 / ofNat K 8) * ofNat K 4 * ofNat K 2 = ofNat K 13 := by
+        have h8e : ofNat K 8 = ofNat K 4 * ofNat K 2 := by rw [← ofNat_mul]
+        rw [OrderedField.mul_assoc, ← h8e, div_mul_cancel _ (ne_of_gt h8)]
+      rw [h132, ← ofNat_mul]
+      have h14e : ofNat K 14 = ofNat K 13 + ofNat K 1 := by rw [← ofNat_add]
+      rw [h14e, OrderedField.sub_eq_add_neg, neg_add]
+      have hc : ofNat K 13 + (-(ofNat K 13) + -(ofNat K 1)) = -(ofNat K 1) + (ofNat K 13 + -(ofNat K 13)) := by ac_rfl
+      rw [hc, OrderedField.add_neg_cancel, add_zero]
+    have hd3 : (ofNat K 13 / ofNat K 8) * qE2M1 (ofNat K 3 / (ofNat K 13 / ofNat K 8)) - ofNat K 3 =
+               ofNat K 1 / ofNat K 4 := by
+      rw [hdiv3, hq24]
+      apply mul_right_cancel (ne_of_gt h4)
+      rw [right_distrib_sub, div_mul_cancel _ (ne_of_gt h4)]
+      have h134 : (ofNat K 13 / ofNat K 8) * ofNat K 2 * ofNat K 4 = ofNat K 13 := by
+        have h8e : ofNat K 8 = ofNat K 2 * ofNat K 4 := by rw [← ofNat_mul]
+        rw [OrderedField.mul_assoc, ← h8e, div_mul_cancel _ (ne_of_gt h8)]
+      rw [h134, ← ofNat_mul]
+      have h13e : ofNat K 1 + ofNat K 12 = ofNat K 13 := by rw [← ofNat_add]
+      rw [← h13e, add_sub_cancel]
+    unfold blockSumSqErr; dsimp only
+    rw [hd7, hrep_sse _ _ _ 15 hd3, neg_mul_neg, div_mul_div (ne_of_gt h2) (ne_of_gt h2),
+        div_mul_div (ne_of_gt h4) (ne_of_gt h4), ← ofNat_mul, ← ofNat_mul, ← ofNat_mul]
+    change ofNat K 1 / ofNat K 4 + ofNat K 15 * (ofNat K 1 / ofNat K 16) = ofNat K 19 / ofNat K 16
+    rw [mul_div_assoc _ _ (ne_of_gt h16), ← ofNat_mul]
+    have h14 : ofNat K 1 / ofNat K 4 = ofNat K 4 / ofNat K 16 := by
+      rw [div_eq_div_iff_pos h4 h16, ← ofNat_mul, ← ofNat_mul]
+    rw [h14, div_add_div_same _ _ (ne_of_gt h16), ← ofNat_add]
+  dsimp only
+  rw [hs62, hs61, hs57, hs56]
+  have h38_le_bud : ofNat K 3 / ofNat K 8 ≤ (ofNat K 9 / ofNat K 73) * ofNat K 7 := by
+    rw [hbud_eq]; exact qr_le' (by omega) (by omega) (by omega)
+  have hsel4 : selectGuardedScale ((ofNat K 9 / ofNat K 73) * ofNat K 7) (ofNat K 13 / ofNat K 8)
+      (ofNat K 7 :: List.replicate 15 (ofNat K 3))
+      [ofNat K 7 / ofNat K 4, ofNat K 13 / ofNat K 8, ofNat K 9 / ofNat K 8, ofNat K 1] =
+      ofNat K 13 / ofNat K 8 := by
+    unfold selectGuardedScale selectGuardedAux
+    have hfeas4 : blockMaxErr (ofNat K 7 / ofNat K 4) (ofNat K 7 :: List.replicate 15 (ofNat K 3)) ≤
+                  (ofNat K 9 / ofNat K 73) * ofNat K 7 := by rw [hmax_max4]; exact h38_le_bud
+    have nlt4 : ¬ (blockSumSqErr (ofNat K 7 / ofNat K 4) (ofNat K 7 :: List.replicate 15 (ofNat K 3)) <
+                   blockSumSqErr (ofNat K 13 / ofNat K 8) (ofNat K 7 :: List.replicate 15 (ofNat K 3))) := by
+      rw [hsse_max4, hsse_mm]; exact not_lt_of_le (qr_le' (by omega) (by omega) (by omega))
+    simp only [hfeas4, nlt4, ↓reduceIte]
+    unfold selectGuardedAux
+    have hfeas_mm : blockMaxErr (ofNat K 13 / ofNat K 8) (ofNat K 7 :: List.replicate 15 (ofNat K 3)) ≤
+                    (ofNat K 9 / ofNat K 73) * ofNat K 7 := by
+      have h4 := h5b.2.2.2; rw [h5b.2.2.1] at h4; exact h4
+    simp only [hfeas_mm, lt_irrefl, ↓reduceIte]
+    unfold selectGuardedAux
+    have hfeas6 : blockMaxErr (ofNat K 9 / ofNat K 8) (ofNat K 7 :: List.replicate 15 (ofNat K 3)) ≤
+                  (ofNat K 9 / ofNat K 73) * ofNat K 7 := by rw [hmax_max6]; exact h38_le_bud
+    have nlt6 : ¬ (blockSumSqErr (ofNat K 9 / ofNat K 8) (ofNat K 7 :: List.replicate 15 (ofNat K 3)) <
+                   blockSumSqErr (ofNat K 13 / ofNat K 8) (ofNat K 7 :: List.replicate 15 (ofNat K 3))) := by
+      rw [hsse_max6, hsse_mm]; exact not_lt_of_le (qr_le' (by omega) (by omega) (by omega))
+    simp only [hfeas6, nlt6, ↓reduceIte]
+    unfold selectGuardedAux
+    have nfeas1 : ¬ (blockMaxErr (ofNat K 1) (ofNat K 7 :: List.replicate 15 (ofNat K 3)) ≤
+                     (ofNat K 9 / ofNat K 73) * ofNat K 7) := not_le_of_lt h5b.2.1
+    simp only [nfeas1, ↓reduceIte]
+    rfl
+  refine ⟨h5b.1, ?_, ?_, h5b.2.1, hsel4, ?_⟩
+  · rw [hsse_clip, hsse_max4, lt_div_iff_pos h64, ← ofNat_mul]; exact ofNat_lt_of_lt (by omega)
+  · rw [hsse_clip, hsse_max6, lt_div_iff_pos h64, ← ofNat_mul]; exact ofNat_lt_of_lt (by omega)
+  · rw [hsel4]; have h4 := h5b.2.2.2; rw [h5b.2.2.1] at h4; exact h4
+
 end ContinuousMinimax2
 
 end Fp4Cert

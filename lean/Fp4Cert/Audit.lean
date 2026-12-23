@@ -1,7 +1,7 @@
 import Fp4Cert
 
 /-!
-# Complete Axiom Audit for Fp4Cert (181 Public Theorems)
+# Complete Axiom Audit for Fp4Cert (187 Public Theorems: 70 FP4/Hadamard/SR + 117 OrderedField/QRat)
 
 Every public theorem across all five modules is audited via `#print axioms`.
 Only standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) are permitted.
@@ -168,10 +168,13 @@ Only standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) a
 #print axioms Fp4Cert.forall_le_blockMaxErr
 #print axioms Fp4Cert.quad_anchor_guarded_selector_sound
 #print axioms Fp4Cert.quad_anchor_guard_necessary_witness
+#print axioms Fp4Cert.quad_anchor_guard_necessary_real4_witness
 
 -- === HadamardCoherence.lean ===
 #print axioms Fp4Cert.hadamard16_orthogonality
 #print axioms Fp4Cert.hadamard32_orthogonality
+#print axioms Fp4Cert.sylvHad_sq
+#print axioms Fp4Cert.sylvHad_ortho_all_pow2
 #print axioms Fp4Cert.hadEntry_sq
 #print axioms Fp4Cert.hadEntry_zero_left
 #print axioms Fp4Cert.hadEntry_zero_right
@@ -197,3 +200,6 @@ Only standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) a
 #print axioms Fp4Cert.sqrt3_exact_threshold_at_alpha_3_2
 #print axioms Fp4Cert.sr_optimal_stepsize_strict_descent
 #print axioms Fp4Cert.deterministic_e2m1_deadzone_stall
+#print axioms Fp4Cert.e2m1SrNoisePos_sigmaSq_eq
+#print axioms Fp4Cert.sr_e2m1_max4_alpha_3_2_descent
+#print axioms Fp4Cert.sr_e2m1_max6_alpha_3_2_descent

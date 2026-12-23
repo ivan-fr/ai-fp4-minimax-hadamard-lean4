@@ -24,9 +24,33 @@ def require_strict_int(val: object, label: str) -> int:
     return val
 
 
-def parse_rat(obj: object, label: str = "rational") -> Fraction:
+def require_exact_keys(obj: object, expected: set[str], label: str) -> dict:
     if not isinstance(obj, dict):
         raise ValueError(f"{label} must be a JSON object")
+    actual = set(obj.keys())
+    if actual != expected:
+        extra = sorted(actual - expected)
+        missing = sorted(expected - actual)
+        raise ValueError(f"{label} key-set mismatch (extra={extra}, missing={missing})")
+    return obj
+
+
+def loads_no_dup_keys(raw: str) -> object:
+    def _hook(pairs: list[tuple[str, object]]) -> dict:
+        out: dict = {}
+        for k, v in pairs:
+            if k in out:
+                raise ValueError(f"duplicate JSON key: {k!r}")
+            out[k] = v
+        return out
+    return json.loads(raw, object_pairs_hook=_hook)
+
+
+def parse_rat(obj: object, label: str = "rational", exact_keys: bool = True) -> Fraction:
+    if not isinstance(obj, dict):
+        raise ValueError(f"{label} must be a JSON object")
+    if exact_keys:
+        require_exact_keys(obj, {"num", "den"}, label)
     num = require_strict_int(obj["num"], f"{label}.num")
     den = require_strict_int(obj["den"], f"{label}.den")
     if den <= 0:
@@ -104,8 +128,24 @@ def had_entry(i: int, j: int) -> int:
 
 
 def _verify_certificate_impl(cert: dict) -> tuple[bool, str]:
-    if not isinstance(cert, dict):
-        return False, "root JSON must be an object"
+    require_exact_keys(
+        cert,
+        {
+            "schema",
+            "e2m1_positive_levels_twice",
+            "e4m3fn_positive_finite_count",
+            "e4m3fn_max_finite",
+            "nvfp4_two_level_max",
+            "ue8m0_finite_count",
+            "ue8m0_exponent_bias",
+            "exact_minimax_hierarchy",
+            "exact_worst_case_mse_ratios",
+            "certified_quad_anchor_rule",
+            "hadamard_blocks",
+            "stochastic_noise_threshold",
+        },
+        "root",
+    )
 
     # 1. Schema & E2M1 alphabet (strict exact integer elements)
     if cert.get("schema") != "fp4-minimax-hadamard-certificates-v1":
@@ -151,13 +191,29 @@ def _verify_certificate_impl(cert: dict) -> tuple[bool, str]:
             return False, f"UE8M0 doubling violated at c={c}"
 
     # 4. Exact Minimax Hierarchy, Operating Windows & Exhaustive Hardware Lower Bounds
-    h = cert["exact_minimax_hierarchy"]
-    if not isinstance(h, dict):
-        return False, "exact_minimax_hierarchy must be an object"
-    cont_val = parse_rat(h["continuous_minimax_linf"], "continuous_minimax_linf")
+    h = require_exact_keys(
+        cert["exact_minimax_hierarchy"],
+        {
+            "continuous_minimax_linf",
+            "nvfp4_e4m3fn_hardware_minimax_linf",
+            "nvfp4_continuous_max4_linf",
+            "nvfp4_e4m3fn_rne_max4_linf",
+            "nvfp4_e4m3fn_ceil_max4_linf",
+            "nvfp4_continuous_max6_linf",
+            "nvfp4_e4m3fn_rne_max6_linf",
+            "nvfp4_e4m3fn_ceil_max6_linf",
+            "mxfp4_ue8m0_hardware_minimax_linf",
+            "mxfp4_ocp_v1_emax2_linf",
+        },
+        "exact_minimax_hierarchy",
+    )
+    cont_obj = require_exact_keys(
+        h["continuous_minimax_linf"], {"num", "den", "attaining_ceilings"}, "continuous_minimax_linf"
+    )
+    cont_val = parse_rat(cont_obj, "continuous_minimax_linf", exact_keys=False)
     if cont_val != Fraction(1, 9):
         return False, "continuous_minimax_linf != 1/9"
-    ceil_objs = h["continuous_minimax_linf"]["attaining_ceilings"]
+    ceil_objs = cont_obj["attaining_ceilings"]
     if not isinstance(ceil_objs, list) or len(ceil_objs) != 2:
         return False, "continuous attaining_ceilings must have 2 entries"
     ceil_vals = [parse_rat(c_obj, f"attaining_ceilings[{i}]") for i, c_obj in enumerate(ceil_objs)]
@@ -167,8 +223,12 @@ def _verify_certificate_impl(cert: dict) -> tuple[bool, str]:
         if phi_e2m1(L) != cont_val:
             return False, f"continuous optimum {L} does not attain 1/9"
 
-    nv = h["nvfp4_e4m3fn_hardware_minimax_linf"]
-    nv_val = parse_rat(nv, "nvfp4_e4m3fn_hardware_minimax_linf")
+    nv = require_exact_keys(
+        h["nvfp4_e4m3fn_hardware_minimax_linf"],
+        {"num", "den", "witness_peak", "attaining_scale_count", "optimal_window"},
+        "nvfp4_e4m3fn_hardware_minimax_linf",
+    )
+    nv_val = parse_rat(nv, "nvfp4_e4m3fn_hardware_minimax_linf", exact_keys=False)
     nv_peak = parse_rat(nv["witness_peak"], "nvfp4.witness_peak")
     nv_vals = [phi_e2m1(fdiv(nv_peak, s)) for s in e4m3_scales]
     nv_min = min(nv_vals)
@@ -187,8 +247,12 @@ def _verify_certificate_impl(cert: dict) -> tuple[bool, str]:
     if phi_e2m1(w_lo) != nv_val or phi_e2m1(w_hi) != nv_val or fdiv(w_hi, w_lo) != Fraction(9, 8):
         return False, "NVFP4 optimal window properties violated"
 
-    mx = h["mxfp4_ue8m0_hardware_minimax_linf"]
-    mx_val = parse_rat(mx, "mxfp4_ue8m0_hardware_minimax_linf")
+    mx = require_exact_keys(
+        h["mxfp4_ue8m0_hardware_minimax_linf"],
+        {"num", "den", "witness_peak", "attaining_scale_count", "optimal_octave"},
+        "mxfp4_ue8m0_hardware_minimax_linf",
+    )
+    mx_val = parse_rat(mx, "mxfp4_ue8m0_hardware_minimax_linf", exact_keys=False)
     mx_peak = parse_rat(mx["witness_peak"], "mxfp4.witness_peak")
     mx_vals = [phi_e2m1(fdiv(mx_peak, s)) for s in ue8m0_scales]
     mx_min = min(mx_vals)
@@ -213,7 +277,7 @@ def _verify_certificate_impl(cert: dict) -> tuple[bool, str]:
         ("nvfp4_e4m3fn_ceil_max6_linf", Fraction(16, 3), Fraction(6, 1), Fraction(3, 16)),
     ]
     for bkey, exp_lo, exp_hi, exp_phi in baseline_windows:
-        entry = h[bkey]
+        entry = require_exact_keys(h[bkey], {"num", "den", "operating_window"}, f"hierarchy.{bkey}")
         win = entry.get("operating_window")
         if not isinstance(win, list) or len(win) != 2:
             return False, f"{bkey} missing 2-element operating_window"
@@ -222,6 +286,7 @@ def _verify_certificate_impl(cert: dict) -> tuple[bool, str]:
         if blo != exp_lo or bhi != exp_hi or phi_e2m1(blo) != exp_phi or phi_e2m1(bhi) > exp_phi:
             return False, f"{bkey} operating_window check failed"
 
+    plain_hier_keys = {"nvfp4_continuous_max4_linf", "nvfp4_continuous_max6_linf", "mxfp4_ocp_v1_emax2_linf"}
     chain_keys = [
         ("continuous_minimax_linf", Fraction(1, 9)),
         ("nvfp4_e4m3fn_hardware_minimax_linf", Fraction(9, 73)),
@@ -236,15 +301,12 @@ def _verify_certificate_impl(cert: dict) -> tuple[bool, str]:
     ]
     prev = Fraction(0, 1)
     for k, expected in chain_keys:
-        v = parse_rat(h[k], f"hierarchy.{k}")
+        v = parse_rat(h[k], f"hierarchy.{k}", exact_keys=(k in plain_hier_keys))
         if v != expected or not (prev < v):
             return False, f"hierarchy mismatch at {k}: {v} vs {expected}"
         prev = v
 
     # 5. Exact Worst-Case Squared-Error Ratios
-    ratios = cert["exact_worst_case_mse_ratios"]
-    if not isinstance(ratios, dict):
-        return False, "exact_worst_case_mse_ratios must be an object"
     expected_ratios = {
         "ocp_mxfp4_v1_over_nvfp4_e4m3_minimax": fdiv(Fraction(1, 4) ** 2, Fraction(9, 73) ** 2),
         "minimax_mxfp4_over_nvfp4_e4m3_minimax": fdiv(Fraction(1, 5) ** 2, Fraction(9, 73) ** 2),
@@ -254,14 +316,25 @@ def _verify_certificate_impl(cert: dict) -> tuple[bool, str]:
         "cont_max6_over_cont_minimax": fdiv(Fraction(1, 6) ** 2, Fraction(1, 9) ** 2),
         "sr_var_max6_over_max4": Fraction(64, 36),
     }
+    ratios = require_exact_keys(
+        cert["exact_worst_case_mse_ratios"], set(expected_ratios.keys()), "exact_worst_case_mse_ratios"
+    )
     for k, exp_v in expected_ratios.items():
         if parse_rat(ratios[k], f"ratios.{k}") != exp_v:
             return False, f"squared-error ratio mismatch for {k}"
 
     # 6. Strict Guarded Quad-Anchor Rule & Exact 4-Anchor Set Verification
-    qa = cert["certified_quad_anchor_rule"]
-    if not isinstance(qa, dict):
-        return False, "certified_quad_anchor_rule must be an object"
+    qa = require_exact_keys(
+        cert["certified_quad_anchor_rule"],
+        {
+            "selection_policy",
+            "normal_domain_min_peak",
+            "normal_domain_max_peak",
+            "anchors",
+            "guaranteed_worst_case_linf",
+        },
+        "certified_quad_anchor_rule",
+    )
     if qa.get("selection_policy") != "linf_guarded_mse_min":
         return False, f"unexpected QuadAnchor selection_policy: {qa.get('selection_policy')!r}"
     min_peak = parse_rat(qa["normal_domain_min_peak"], "quad_anchor.normal_domain_min_peak")
@@ -281,20 +354,21 @@ def _verify_certificate_impl(cert: dict) -> tuple[bool, str]:
     ]
     parsed_anchors = []
     for idx, a in enumerate(anchors_raw):
-        if not isinstance(a, dict):
-            return False, f"QuadAnchor anchor[{idx}] must be an object"
-        lbl = a.get("label")
-        rmode = a.get("rounding")
+        a_obj = require_exact_keys(a, {"label", "num", "den", "rounding"}, f"quad_anchor.anchors[{idx}]")
+        lbl = a_obj.get("label")
+        rmode = a_obj.get("rounding")
         if not isinstance(lbl, str) or not isinstance(rmode, str):
             return False, f"QuadAnchor anchor[{idx}] label/rounding must be strings"
-        parsed_anchors.append((lbl, parse_rat(a, f"quad_anchor.anchors[{idx}]"), rmode))
+        parsed_anchors.append((lbl, parse_rat(a_obj, f"quad_anchor.anchors[{idx}]", exact_keys=False), rmode))
     if parsed_anchors != expected_anchors:
         return False, f"QuadAnchor exact 4-anchor set mismatch: got {parsed_anchors}"
 
     # 7. Exact Hadamard H_16 & H_32 Orthogonality + H_8 256-Sign Universal Moments
-    hb = cert["hadamard_blocks"]
-    if not isinstance(hb, dict):
-        return False, "hadamard_blocks must be an object"
+    hb = require_exact_keys(
+        cert["hadamard_blocks"],
+        {"nvfp4_block_size", "mxfp4_block_size", "spike_mse_compression_h16", "spike_mse_compression_h32"},
+        "hadamard_blocks",
+    )
     if (
         require_strict_int(hb["nvfp4_block_size"], "nvfp4_block_size") != 16
         or require_strict_int(hb["mxfp4_block_size"], "mxfp4_block_size") != 32
@@ -325,9 +399,16 @@ def _verify_certificate_impl(cert: dict) -> tuple[bool, str]:
         return False, "H_8 256-sign universal 2nd/4th moment identity failed"
 
     # 8. Exact SR Noise Threshold & Dead-Zone Ratio
-    sn = cert["stochastic_noise_threshold"]
-    if not isinstance(sn, dict):
-        return False, "stochastic_noise_threshold must be an object"
+    sn = require_exact_keys(
+        cert["stochastic_noise_threshold"],
+        {
+            "parametric_formula",
+            "alpha_1_snr_sq",
+            "alpha_3_over_2_snr_sq",
+            "deterministic_e2m1_deadzone_ratio",
+        },
+        "stochastic_noise_threshold",
+    )
     if sn.get("parametric_formula") != "snr_sq > alpha / (2 - alpha)":
         return False, "parametric_formula mismatch"
     if parse_rat(sn["alpha_1_snr_sq"], "alpha_1_snr_sq") != Fraction(1, 1):
@@ -391,7 +472,7 @@ def run_negative_tamper_tests(cert: dict) -> None:
 def main() -> None:
     repo_root = Path(__file__).resolve().parents[2]
     cert_path = Path(sys.argv[1]) if len(sys.argv) > 1 else repo_root.joinpath("data", "fp4_minimax_certificates.json")
-    cert = json.loads(cert_path.read_text(encoding="utf-8"))
+    cert = loads_no_dup_keys(cert_path.read_text(encoding="utf-8"))
 
     print("=== Zero-Float Python (fractions.Fraction) FP4 Certificate Verifier ===")
     ok, msg = verify_certificate(cert)

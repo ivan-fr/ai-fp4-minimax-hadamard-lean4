@@ -379,6 +379,15 @@ static JVal *j_parse_object(JParser *p) {
             j_free(obj);
             return NULL;
         }
+        for (size_t di = 0; di < obj->count; ++di) {
+            if (strcmp(obj->members[di].key, key) == 0) {
+                free(key);
+                j_free(val);
+                p->error = 1;
+                j_free(obj);
+                return NULL;
+            }
+        }
         if (obj->count == cap) {
             cap = cap ? cap * 2 : 8;
             JMember *nm = (JMember *)realloc(obj->members, cap * sizeof(JMember));
@@ -480,6 +489,21 @@ static int j_get_str(const JVal *v, const char **out) {
     return 1;
 }
 
+static int j_obj_exact_keys(const JVal *obj, const char *const *keys, size_t nkeys) {
+    if (!obj || obj->type != J_OBJ || obj->count != nkeys) return 0;
+    for (size_t i = 0; i < obj->count; ++i) {
+        int found = 0;
+        for (size_t k = 0; k < nkeys; ++k) {
+            if (strcmp(obj->members[i].key, keys[k]) == 0) {
+                found = 1;
+                break;
+            }
+        }
+        if (!found) return 0;
+    }
+    return 1;
+}
+
 static int j_get_rat(const JVal *obj, Rat *out) {
     int64_t n = 0, d = 0;
     if (!obj || obj->type != J_OBJ) return 0;
@@ -488,6 +512,12 @@ static int j_get_rat(const JVal *obj, Rat *out) {
     if (d <= 0) return 0;
     *out = rat_mk(n, d);
     return 1;
+}
+
+static int j_get_rat_exact(const JVal *obj, Rat *out) {
+    static const char *const k_rat[2] = {"num", "den"};
+    if (!j_obj_exact_keys(obj, k_rat, 2)) return 0;
+    return j_get_rat(obj, out);
 }
 
 /* ============================================================================
@@ -641,7 +671,13 @@ static int verify_json_root(const JVal *root, int verbose, const char **out_err)
     int64_t iv = 0;
     Rat r;
 
-    if (!root || root->type != J_OBJ) { *out_err = "root not object"; return 0; }
+    static const char *const k_root[12] = {
+        "schema", "e2m1_positive_levels_twice", "e4m3fn_positive_finite_count",
+        "e4m3fn_max_finite", "nvfp4_two_level_max", "ue8m0_finite_count",
+        "ue8m0_exponent_bias", "exact_minimax_hierarchy", "exact_worst_case_mse_ratios",
+        "certified_quad_anchor_rule", "hadamard_blocks", "stochastic_noise_threshold"
+    };
+    if (!j_obj_exact_keys(root, k_root, 12)) { *out_err = "root schema key-set mismatch"; return 0; }
 
     /* Gate 1: Schema & E2M1 alphabet */
     if (!j_get_str(j_obj_get(root, "schema"), &s) ||
@@ -700,18 +736,31 @@ static int verify_json_root(const JVal *root, int verbose, const char **out_err)
     if (verbose) printf("[PASS] 2. JSON E4M3FN (max=448, 2-level=2688, 118 steps <= 9/8) & UE8M0 (255, bias=127) verified\n");
 
     /* Gate 3: Continuous E2M1 minimax */
+    static const char *const k_hier[10] = {
+        "continuous_minimax_linf",
+        "nvfp4_e4m3fn_hardware_minimax_linf",
+        "nvfp4_continuous_max4_linf",
+        "nvfp4_e4m3fn_rne_max4_linf",
+        "nvfp4_e4m3fn_ceil_max4_linf",
+        "nvfp4_continuous_max6_linf",
+        "nvfp4_e4m3fn_rne_max6_linf",
+        "nvfp4_e4m3fn_ceil_max6_linf",
+        "mxfp4_ue8m0_hardware_minimax_linf",
+        "mxfp4_ocp_v1_emax2_linf"
+    };
     const JVal *hier = j_obj_get(root, "exact_minimax_hierarchy");
-    if (!hier || hier->type != J_OBJ) { *out_err = "missing exact_minimax_hierarchy"; return 0; }
+    if (!j_obj_exact_keys(hier, k_hier, 10)) { *out_err = "exact_minimax_hierarchy key-set mismatch"; return 0; }
+    static const char *const k_cont[3] = {"num", "den", "attaining_ceilings"};
     const JVal *cont = j_obj_get(hier, "continuous_minimax_linf");
-    if (!j_get_rat(cont, &r) || !rat_eq(r, rat_mk(1, 9))) {
-        *out_err = "continuous_minimax_linf != 1/9"; return 0;
+    if (!j_obj_exact_keys(cont, k_cont, 3) || !j_get_rat(cont, &r) || !rat_eq(r, rat_mk(1, 9))) {
+        *out_err = "continuous_minimax_linf != 1/9 or key-set mismatch"; return 0;
     }
     const JVal *att_c = j_obj_get(cont, "attaining_ceilings");
     if (!att_c || att_c->type != J_ARR || att_c->count != 2) {
         *out_err = "continuous attaining_ceilings != 2"; return 0;
     }
     Rat c0, c1;
-    if (!j_get_rat(att_c->items[0], &c0) || !j_get_rat(att_c->items[1], &c1) ||
+    if (!j_get_rat_exact(att_c->items[0], &c0) || !j_get_rat_exact(att_c->items[1], &c1) ||
         !rat_eq(phi_e2m1(c0), r) || !rat_eq(phi_e2m1(c1), r) ||
         !((rat_eq(c0, rat_mk(9, 4)) && rat_eq(c1, rat_mk(9, 2))) ||
           (rat_eq(c0, rat_mk(9, 2)) && rat_eq(c1, rat_mk(9, 4))))) {
@@ -720,11 +769,13 @@ static int verify_json_root(const JVal *root, int verbose, const char **out_err)
     if (verbose) printf("[PASS] 3. JSON continuous minimax phi(9/4) = phi(9/2) = 1/9 verified\n");
 
     /* Gate 4: Blackwell NVFP4 126-scale minimax = 9/73 */
+    static const char *const k_nv[5] = {"num", "den", "witness_peak", "attaining_scale_count", "optimal_window"};
     const JVal *nv = j_obj_get(hier, "nvfp4_e4m3fn_hardware_minimax_linf");
     Rat nv_val, nv_peak, w_lo, w_hi;
     int64_t nv_att_json = 0;
     int nv_att_calc = 0;
-    if (!j_get_rat(nv, &nv_val) || !j_get_rat(j_obj_get(nv, "witness_peak"), &nv_peak) ||
+    if (!j_obj_exact_keys(nv, k_nv, 5) ||
+        !j_get_rat(nv, &nv_val) || !j_get_rat_exact(j_obj_get(nv, "witness_peak"), &nv_peak) ||
         !j_get_strict_int(j_obj_get(nv, "attaining_scale_count"), &nv_att_json)) {
         *out_err = "NVFP4 minimax JSON malformed"; return 0;
     }
@@ -735,7 +786,7 @@ static int verify_json_root(const JVal *root, int verbose, const char **out_err)
     }
     const JVal *nv_win = j_obj_get(nv, "optimal_window");
     if (!nv_win || nv_win->type != J_ARR || nv_win->count != 2 ||
-        !j_get_rat(nv_win->items[0], &w_lo) || !j_get_rat(nv_win->items[1], &w_hi) ||
+        !j_get_rat_exact(nv_win->items[0], &w_lo) || !j_get_rat_exact(nv_win->items[1], &w_hi) ||
         !rat_eq(w_lo, rat_mk(73, 18)) || !rat_eq(w_hi, rat_mk(73, 16)) ||
         !rat_eq(phi_e2m1(w_lo), nv_val) || !rat_eq(phi_e2m1(w_hi), nv_val)) {
         *out_err = "NVFP4 optimal_window mismatch"; return 0;
@@ -743,11 +794,13 @@ static int verify_json_root(const JVal *root, int verbose, const char **out_err)
     if (verbose) printf("[PASS] 4. JSON NVFP4 E4M3FN 126/126 hardware minimax = 9/73 (4 attaining scales) verified\n");
 
     /* Gate 5: OCP MXFP4 255-scale minimax = 1/5 */
+    static const char *const k_mx[5] = {"num", "den", "witness_peak", "attaining_scale_count", "optimal_octave"};
     const JVal *mx = j_obj_get(hier, "mxfp4_ue8m0_hardware_minimax_linf");
     Rat mx_val, mx_peak, o_lo, o_hi;
     int64_t mx_att_json = 0;
     int mx_att_calc = 0;
-    if (!j_get_rat(mx, &mx_val) || !j_get_rat(j_obj_get(mx, "witness_peak"), &mx_peak) ||
+    if (!j_obj_exact_keys(mx, k_mx, 5) ||
+        !j_get_rat(mx, &mx_val) || !j_get_rat_exact(j_obj_get(mx, "witness_peak"), &mx_peak) ||
         !j_get_strict_int(j_obj_get(mx, "attaining_scale_count"), &mx_att_json)) {
         *out_err = "MXFP4 minimax JSON malformed"; return 0;
     }
@@ -758,7 +811,7 @@ static int verify_json_root(const JVal *root, int verbose, const char **out_err)
     }
     const JVal *mx_oct = j_obj_get(mx, "optimal_octave");
     if (!mx_oct || mx_oct->type != J_ARR || mx_oct->count != 2 ||
-        !j_get_rat(mx_oct->items[0], &o_lo) || !j_get_rat(mx_oct->items[1], &o_hi) ||
+        !j_get_rat_exact(mx_oct->items[0], &o_lo) || !j_get_rat_exact(mx_oct->items[1], &o_hi) ||
         !rat_eq(o_lo, rat_mk(5, 2)) || !rat_eq(o_hi, rat_mk(5, 1)) ||
         !rat_eq(phi_e2m1(o_lo), mx_val) || !rat_eq(phi_e2m1(o_hi), mx_val)) {
         *out_err = "MXFP4 optimal_octave mismatch"; return 0;
@@ -778,6 +831,7 @@ static int verify_json_root(const JVal *root, int verbose, const char **out_err)
         "mxfp4_ue8m0_hardware_minimax_linf",
         "mxfp4_ocp_v1_emax2_linf"
     };
+    static const int chain_plain[10] = {0, 0, 1, 0, 0, 1, 0, 0, 0, 1};
     Rat exp_chain[10] = {
         rat_mk(1, 9), rat_mk(9, 73), rat_mk(1, 8), rat_mk(9, 68), rat_mk(9, 64),
         rat_mk(1, 6), rat_mk(3, 17), rat_mk(3, 16), rat_mk(1, 5), rat_mk(1, 4)
@@ -785,13 +839,15 @@ static int verify_json_root(const JVal *root, int verbose, const char **out_err)
     Rat prev = rat_mk(0, 1);
     for (int i = 0; i < 10; ++i) {
         Rat v;
-        if (!j_get_rat(j_obj_get(hier, chain_names[i]), &v) ||
-            !rat_eq(v, exp_chain[i]) || !rat_lt(prev, v)) {
+        const JVal *entry = j_obj_get(hier, chain_names[i]);
+        int ok_r = chain_plain[i] ? j_get_rat_exact(entry, &v) : j_get_rat(entry, &v);
+        if (!ok_r || !rat_eq(v, exp_chain[i]) || !rat_lt(prev, v)) {
             *out_err = "hierarchy value or ordering mismatch"; return 0;
         }
         prev = v;
     }
     /* Verify operating_window fields for RNE-4, Ceil-4, RNE-6, Ceil-6 */
+    static const char *const k_win_entry[3] = {"num", "den", "operating_window"};
     struct { const char *k; Rat lo; Rat hi; Rat ph; } win_specs[4] = {
         {"nvfp4_e4m3fn_rne_max4_linf",  rat_mk(34, 9), rat_mk(17, 4), rat_mk(9, 68)},
         {"nvfp4_e4m3fn_ceil_max4_linf", rat_mk(32, 9), rat_mk(4, 1),  rat_mk(9, 64)},
@@ -799,17 +855,30 @@ static int verify_json_root(const JVal *root, int verbose, const char **out_err)
         {"nvfp4_e4m3fn_ceil_max6_linf", rat_mk(16, 3), rat_mk(6, 1),  rat_mk(3, 16)}
     };
     for (int i = 0; i < 4; ++i) {
-        const JVal *w = j_obj_get(j_obj_get(hier, win_specs[i].k), "operating_window");
+        const JVal *w_parent = j_obj_get(hier, win_specs[i].k);
+        if (!j_obj_exact_keys(w_parent, k_win_entry, 3)) {
+            *out_err = "baseline operating_window key-set mismatch"; return 0;
+        }
+        const JVal *w = j_obj_get(w_parent, "operating_window");
         Rat blo, bhi;
         if (!w || w->type != J_ARR || w->count != 2 ||
-            !j_get_rat(w->items[0], &blo) || !j_get_rat(w->items[1], &bhi) ||
+            !j_get_rat_exact(w->items[0], &blo) || !j_get_rat_exact(w->items[1], &bhi) ||
             !rat_eq(blo, win_specs[i].lo) || !rat_eq(bhi, win_specs[i].hi) ||
             !rat_eq(phi_e2m1(blo), win_specs[i].ph) || !rat_le(phi_e2m1(bhi), win_specs[i].ph)) {
             *out_err = "baseline operating_window mismatch"; return 0;
         }
     }
+    static const char *const k_ratios[7] = {
+        "ocp_mxfp4_v1_over_nvfp4_e4m3_minimax",
+        "minimax_mxfp4_over_nvfp4_e4m3_minimax",
+        "nvfp4_rne_max6_over_nvfp4_e4m3_minimax",
+        "nvfp4_rne_4over6_over_nvfp4_e4m3_minimax",
+        "nvfp4_ceil_4over6_over_nvfp4_e4m3_minimax",
+        "cont_max6_over_cont_minimax",
+        "sr_var_max6_over_max4"
+    };
     const JVal *ratios = j_obj_get(root, "exact_worst_case_mse_ratios");
-    if (!ratios || ratios->type != J_OBJ) { *out_err = "missing exact_worst_case_mse_ratios"; return 0; }
+    if (!j_obj_exact_keys(ratios, k_ratios, 7)) { *out_err = "exact_worst_case_mse_ratios key-set mismatch"; return 0; }
     Rat r973_sq = rat_mul(rat_mk(9, 73), rat_mk(9, 73));
     struct { const char *k; Rat exp_r; } ratio_specs[7] = {
         {"ocp_mxfp4_v1_over_nvfp4_e4m3_minimax",    rat_div(rat_mul(rat_mk(1, 4), rat_mk(1, 4)), r973_sq)},
@@ -822,23 +891,27 @@ static int verify_json_root(const JVal *root, int verbose, const char **out_err)
     };
     for (int i = 0; i < 7; ++i) {
         Rat v;
-        if (!j_get_rat(j_obj_get(ratios, ratio_specs[i].k), &v) || !rat_eq(v, ratio_specs[i].exp_r)) {
+        if (!j_get_rat_exact(j_obj_get(ratios, ratio_specs[i].k), &v) || !rat_eq(v, ratio_specs[i].exp_r)) {
             *out_err = "squared-error ratio mismatch"; return 0;
         }
     }
     if (verbose) printf("[PASS] 6. JSON 10-point strict hierarchy, 4 baseline windows & 7 squared-error ratios verified\n");
 
     /* Gate 7: Guarded QuadAnchor policy, normal domain bounds & exact 4-anchor list */
+    static const char *const k_qa[5] = {
+        "selection_policy", "normal_domain_min_peak", "normal_domain_max_peak",
+        "anchors", "guaranteed_worst_case_linf"
+    };
     const JVal *qa = j_obj_get(root, "certified_quad_anchor_rule");
-    if (!qa || qa->type != J_OBJ) { *out_err = "missing certified_quad_anchor_rule"; return 0; }
+    if (!j_obj_exact_keys(qa, k_qa, 5)) { *out_err = "certified_quad_anchor_rule key-set mismatch"; return 0; }
     if (!j_get_str(j_obj_get(qa, "selection_policy"), &s) ||
         strcmp(s, "linf_guarded_mse_min") != 0) {
         *out_err = "QuadAnchor selection_policy != linf_guarded_mse_min"; return 0;
     }
     Rat dmin, dmax, glinf;
-    if (!j_get_rat(j_obj_get(qa, "normal_domain_min_peak"), &dmin) ||
-        !j_get_rat(j_obj_get(qa, "normal_domain_max_peak"), &dmax) ||
-        !j_get_rat(j_obj_get(qa, "guaranteed_worst_case_linf"), &glinf) ||
+    if (!j_get_rat_exact(j_obj_get(qa, "normal_domain_min_peak"), &dmin) ||
+        !j_get_rat_exact(j_obj_get(qa, "normal_domain_max_peak"), &dmax) ||
+        !j_get_rat_exact(j_obj_get(qa, "guaranteed_worst_case_linf"), &glinf) ||
         !rat_eq(dmin, rat_mul(rat_mk(73, 18), e4m3fn_scale(8))) ||
         !rat_eq(dmax, rat_mul(rat_mk(73, 16), e4m3fn_scale(126))) ||
         !rat_eq(glinf, rat_mk(9, 73))) {
@@ -848,6 +921,7 @@ static int verify_json_root(const JVal *root, int verbose, const char **out_err)
     if (!anchors || anchors->type != J_ARR || anchors->count != 4) {
         *out_err = "QuadAnchor anchors count != 4"; return 0;
     }
+    static const char *const k_anc[4] = {"label", "num", "den", "rounding"};
     struct { const char *lbl; Rat v; const char *rm; } exp_anc[4] = {
         {"max4_rne",          rat_mk(4, 1),   "rne"},
         {"minimax_e4m3_ceil", rat_mk(73, 16), "ceil"},
@@ -858,7 +932,8 @@ static int verify_json_root(const JVal *root, int verbose, const char **out_err)
         const JVal *a = anchors->items[i];
         const char *lbl = NULL, *rm = NULL;
         Rat av;
-        if (!j_get_str(j_obj_get(a, "label"), &lbl) ||
+        if (!j_obj_exact_keys(a, k_anc, 4) ||
+            !j_get_str(j_obj_get(a, "label"), &lbl) ||
             !j_get_str(j_obj_get(a, "rounding"), &rm) ||
             !j_get_rat(a, &av) ||
             strcmp(lbl, exp_anc[i].lbl) != 0 ||
@@ -870,9 +945,13 @@ static int verify_json_root(const JVal *root, int verbose, const char **out_err)
     if (verbose) printf("[PASS] 7. JSON guarded QuadAnchor policy, normal domain [73/1152, 2044] & 4/4 anchors verified\n");
 
     /* Gate 8: Hadamard blocks & H16/H32 orthogonality + H8 256-sign moments */
+    static const char *const k_hb[4] = {
+        "nvfp4_block_size", "mxfp4_block_size", "spike_mse_compression_h16", "spike_mse_compression_h32"
+    };
     const JVal *hb = j_obj_get(root, "hadamard_blocks");
     int64_t b16 = 0, b32 = 0, c16 = 0, c32 = 0;
-    if (!j_get_strict_int(j_obj_get(hb, "nvfp4_block_size"), &b16) || b16 != 16 ||
+    if (!j_obj_exact_keys(hb, k_hb, 4) ||
+        !j_get_strict_int(j_obj_get(hb, "nvfp4_block_size"), &b16) || b16 != 16 ||
         !j_get_strict_int(j_obj_get(hb, "mxfp4_block_size"), &b32) || b32 != 32 ||
         !j_get_strict_int(j_obj_get(hb, "spike_mse_compression_h16"), &c16) || c16 != 16 ||
         !j_get_strict_int(j_obj_get(hb, "spike_mse_compression_h32"), &c32) || c32 != 32) {
@@ -886,13 +965,17 @@ static int verify_json_root(const JVal *root, int verbose, const char **out_err)
     if (verbose) printf("[PASS] 8. JSON Hadamard H_16/H_32 orthogonality & H_8 256-sign 2nd/4th moments verified\n");
 
     /* Gate 9: SR noise threshold & dead-zone ratio */
+    static const char *const k_sn[4] = {
+        "parametric_formula", "alpha_1_snr_sq", "alpha_3_over_2_snr_sq", "deterministic_e2m1_deadzone_ratio"
+    };
     const JVal *sn = j_obj_get(root, "stochastic_noise_threshold");
     Rat a1, a32, dz;
-    if (!j_get_str(j_obj_get(sn, "parametric_formula"), &s) ||
+    if (!j_obj_exact_keys(sn, k_sn, 4) ||
+        !j_get_str(j_obj_get(sn, "parametric_formula"), &s) ||
         strcmp(s, "snr_sq > alpha / (2 - alpha)") != 0 ||
-        !j_get_rat(j_obj_get(sn, "alpha_1_snr_sq"), &a1) || !rat_eq(a1, rat_mk(1, 1)) ||
-        !j_get_rat(j_obj_get(sn, "alpha_3_over_2_snr_sq"), &a32) || !verify_sqrt3_threshold(a32) ||
-        !j_get_rat(j_obj_get(sn, "deterministic_e2m1_deadzone_ratio"), &dz) || !rat_eq(dz, rat_mk(1, 4))) {
+        !j_get_rat_exact(j_obj_get(sn, "alpha_1_snr_sq"), &a1) || !rat_eq(a1, rat_mk(1, 1)) ||
+        !j_get_rat_exact(j_obj_get(sn, "alpha_3_over_2_snr_sq"), &a32) || !verify_sqrt3_threshold(a32) ||
+        !j_get_rat_exact(j_obj_get(sn, "deterministic_e2m1_deadzone_ratio"), &dz) || !rat_eq(dz, rat_mk(1, 4))) {
         *out_err = "stochastic_noise_threshold mismatch"; return 0;
     }
     if (verbose) printf("[PASS] 9. JSON SR SNR sqrt(3) zero-gap threshold & 1/4 dead-zone ratio verified\n");

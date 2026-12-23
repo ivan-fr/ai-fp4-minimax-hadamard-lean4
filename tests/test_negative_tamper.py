@@ -48,6 +48,8 @@ def main() -> None:
         ("tamper_rne_max4_window_lo", lambda c: c["exact_minimax_hierarchy"]["nvfp4_e4m3fn_rne_max4_linf"]["operating_window"][0].__setitem__("num", 32)),
         ("noninteger_float_numerator_9_5", lambda c: c["exact_minimax_hierarchy"]["nvfp4_e4m3fn_hardware_minimax_linf"].__setitem__("num", json.loads("9.5"))),
         ("boolean_numerator_true", lambda c: c["exact_minimax_hierarchy"]["continuous_minimax_linf"].__setitem__("num", True)),
+        ("unknown_extra_root_key", lambda c: c.__setitem__("unexpected_extra_field", 1)),
+        ("unknown_extra_nested_key", lambda c: c["certified_quad_anchor_rule"].__setitem__("extra_policy_flag", True)),
     ]
 
     with tempfile.TemporaryDirectory() as tmpdir:

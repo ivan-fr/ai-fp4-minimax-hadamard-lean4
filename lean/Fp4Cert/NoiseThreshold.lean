@@ -1,28 +1,35 @@
 import Fp4Cert.Fp4Formats
 
 /-!
-# Exact Stochastic-Rounding Variance, Zero-Gap Parametric SNR Noise-Threshold Theorem &
-# Deterministic `E2M1` Dead-Zone Irreversible Stall Theorem
+# Exact Stochastic-Rounding Variance, Zero-Gap Parametric SNR Noise-Threshold Theorem,
+# E2M1 SR-to-Descent Bridge & Deterministic `E2M1` Per-Entry Zero-Flushing Theorem
 
 100% pure-kernel Lean 4.37.0 (zero Mathlib).
 Proves:
-1. **Exact Stochastic Rounding Unbiasedness & Variance (`sr_unbiased_exact`, `sr_variance_exact`,
-   `sr_variance_le_quarter_step_sq`, `sr_variance_attains_quarter_step_sq`)** for any bracket `[a, b]`,
-   and the exact `16/9` worst-case SR variance reduction of `max-4` (`M^2/64`) vs `max-6` (`M^2/36`)
-   on `E2M1`.
+1. **Exact Stochastic Rounding Unbiasedness & Variance (`sr_unbiased_exact`, `sr_variance_exact_and_bound`,
+   `sr_variance_attained_at_midpoint`)** for any bracket `[a, b]`, and the exact `16/9` worst-case
+   SR variance reduction of `max-4` (`M^2/64`) vs `max-6` (`M^2/36`) on `E2M1`.
 2. **Concrete Non-Vacuous `Smooth1D K L` Class** (inhabited explicitly by `quadSmooth1D L`!).
-3. **Zero-Gap Parametric SNR Descent Theorem (`sr_parametric_descent_lower`,
-   `sr_parametric_descent_zero_gap_quad`, `sr_subthreshold_quad_strict_ascent`,
-   `sqrt3_exact_threshold_at_alpha_3_2`)**:
-   For ANY `L`-smooth function, ANY unbiased 2-point noise distribution `(e1, e2)` of variance
+3. **Zero-Gap Parametric 1D SNR Descent Theorem (`sr_parametric_descent_lower`,
+   `sr_parametric_descent_zero_gap_quad`, `sqrt3_exact_threshold_at_alpha_3_2`)**:
+   For ANY `L`-smooth 1D function, ANY unbiased 2-point noise distribution `(e1, e2)` of variance
    `sigmaSq`, and ANY step size `η = α / L` (`0 < α < 2`):
    $$\mathbb{E}[f(x) - f(x - \eta(g + e))] \ge \frac{\alpha}{2L}\left((2 - \alpha) g^2 - \alpha\,\sigma_q^2\right),$$
    with **exact equality (zero gap!)** on `quadSmooth1D L`, giving exact squared threshold
-   `g^2 > (α / (2 - α)) * σ_q^2` — which equals **`3 * σ_q^2` (`|g| > √3 · σ_q`) at `α = 3/2`**!
-4. **Universal Descent of Optimal Adaptive Step Size under SR (`sr_optimal_stepsize_strict_descent`)**
-   vs **Deterministic `E2M1` Dead-Zone Irreversible Stall (`deterministic_e2m1_deadzone_stall`)**:
-   proving that for `|g| ≤ s / 4`, deterministic RNE makes ZERO progress for EVERY step size `η`,
-   whereas SR with `η* = (1/L) * g^2 / (g^2 + σ_q^2)` achieves strict expected descent for EVERY `g ≠ 0`!
+   `g^2 > (α / (2 - α)) * σ_q^2` — which equals **`3 * σ_q^2` (`|g| > √3 · σ_q`) at `α = 3/2`**.
+4. **Direct `E2M1` SR-Variance-to-Descent Bridge (`e2m1SrNoisePos_sigmaSq_eq`,
+   `sr_e2m1_max4_alpha_3_2_descent`, `sr_e2m1_max6_alpha_3_2_descent`)**:
+   Instantiates `UnbiasedSRNoise` with the ACTUAL 7-bracket `E2M1` stochastic-rounding distribution
+   under `max-4` (`s = M/4`, `σ_q^2 ≤ M^2/64`) and `max-6` (`s = M/6`, `σ_q^2 ≤ M^2/36`),
+   proving directly that `64 g^2 > 3 M^2` (max-4) and `12 g^2 > M^2` (max-6) guarantee strict
+   1D expected descent at `α = 3/2`.
+5. **Adaptive Step-Size Descent (`sr_optimal_stepsize_strict_descent`) vs Deterministic `E2M1`
+   Per-Entry Dead-Zone Zero-Flushing (`deterministic_e2m1_deadzone_stall`)**:
+   proving that for any tiny gradient coordinate `|g| ≤ s / 4` inside a block, deterministic RNE
+   flushes that entry to `0` (`x - η * 0 = x`) for every `η`, whereas SR with
+   `η* = (1/L) * g^2 / (g^2 + σ_q^2)` achieves strict 1D expected descent for every `g ≠ 0`.
+   (Note: in microscaled blocks `s ~ M/4..M/6`, dominant block entries near `M` are never inside
+   `|g| ≤ s/4`, so full models with FP32 master weights do not globally stall.)
 -/
 
 namespace Fp4Cert
@@ -765,10 +772,11 @@ theorem sr_optimal_stepsize_strict_descent {L : K} (hL : 0 < L) (S : Smooth1D K 
   rw [hEq] at hlb
   exact hlb
 
-/-- **Theorem E3b (Deterministic `E2M1` Dead-Zone Irreversible Stall)**:
-    For EVERY positive scale `s > 0`, EVERY gradient `g` inside the dead zone `|g| ≤ s / 4`,
-    and EVERY step size `η ∈ K`, deterministic `E2M1` RNE rounding produces `s * qE2M1 (g / s) = 0`,
-    hence `x - η * (s * qE2M1 (g / s)) = x` (ZERO update, impossible to rescue with any learning rate!). -/
+/-- **Theorem E3b (Deterministic `E2M1` Per-Entry Dead-Zone Zero-Flushing)**:
+    For EVERY positive scale `s > 0`, EVERY gradient entry `g` inside the dead zone `|g| ≤ s / 4`,
+    and EVERY step size `η ∈ K`, deterministic `E2M1` RNE rounding flushes that coordinate to zero
+    (`s * qE2M1 (g / s) = 0`), yielding zero update (`x - η * 0 = x`) on that coordinate regardless
+    of `η`. (Dominant entries near the block peak `M ~ 4s..6s` are outside this zone.) -/
 theorem deterministic_e2m1_deadzone_stall {s g x η : K} (hs : 0 < s)
     (hdead : kabs g ≤ s / ofNat K 4) :
     s * qE2M1 (g / s) = 0 ∧ x - η * (s * qE2M1 (g / s)) = x := by
@@ -789,6 +797,209 @@ theorem deterministic_e2m1_deadzone_stall {s g x η : K} (hs : 0 < s)
       unfold qE2M1Pos; simp only [hgs_abs, ↓reduceIte, neg_zero]
   refine ⟨by rw [hq0, mul_zero], ?_⟩
   rw [hq0, mul_zero, mul_zero, sub_zero]
+
+/-! ## Section 3: Direct Bridge from Exact `E2M1` SR Bracket Variances to 1D SNR Descent -/
+
+/-- Exact 2-point unbiased stochastic-rounding noise for a scaled bracket `[s*a, s*b]`
+    containing `g` (`a ≤ g/s ≤ b`, `s > 0`). -/
+def srBracketNoise (a b g s : K) (hs : 0 < s) (hab : a < b)
+    (hga : a ≤ g / s) (hgb : g / s ≤ b) : UnbiasedSRNoise K where
+  p := srProb a b (g / s)
+  e1 := s * a - g
+  e2 := s * b - g
+  sigmaSq := ((g / s) - a) * (b - (g / s)) * (s * s)
+  p_nonneg := (srProb_bounds hab hga hgb).1
+  p_le_one := (srProb_bounds hab hga hgb).2
+  zero_mean := by
+    have h1p : (1 - srProb a b (g / s)) + srProb a b (g / s) = 1 := sub_add_cancel 1 _
+    have hre : (1 - srProb a b (g / s)) * (s * a - g) + srProb a b (g / s) * (s * b - g) =
+               s * ((1 - srProb a b (g / s)) * a + srProb a b (g / s) * b) -
+               ((1 - srProb a b (g / s)) + srProb a b (g / s)) * g := by
+      rw [left_distrib_sub, left_distrib_sub, OrderedField.left_distrib s, right_distrib]
+      simp only [OrderedField.sub_eq_add_neg, neg_add]; ac_rfl
+    rw [hre, sr_unbiased_exact hab, h1p, OrderedField.one_mul,
+        OrderedField.mul_comm s (g / s), div_mul_cancel _ (ne_of_gt hs), sub_self]
+  var_eq := by
+    have hs0 : s ≠ 0 := ne_of_gt hs
+    have hgs : s * (g / s) = g := by rw [OrderedField.mul_comm, div_mul_cancel _ hs0]
+    have he1 : s * a - g = s * (a - g / s) := by rw [left_distrib_sub, hgs]
+    have he2 : s * b - g = s * (b - g / s) := by rw [left_distrib_sub, hgs]
+    rw [he1, he2]
+    have hre : (1 - srProb a b (g / s)) * (s * (a - g / s) * (s * (a - g / s))) +
+               srProb a b (g / s) * (s * (b - g / s) * (s * (b - g / s))) =
+               ((1 - srProb a b (g / s)) * ((a - g / s) * (a - g / s)) +
+                srProb a b (g / s) * ((b - g / s) * (b - g / s))) * (s * s) := by
+      rw [right_distrib]; congr 1 <;> ac_rfl
+    rw [hre, (sr_variance_exact_and_bound hab (x := g / s)).1]
+
+/-- Exact 7-bracket `E2M1` stochastic-rounding noise for any non-negative gradient `0 ≤ g ≤ 6s` (`s > 0`),
+    directly tying `UnbiasedSRNoise` to the actual `E2M1` quantization codebook. -/
+noncomputable def e2m1SrNoisePos (s g : K) (hs : 0 < s) (hg0 : 0 ≤ g) (hg6 : g / s ≤ ofNat K 6) :
+    UnbiasedSRNoise K :=
+  let t := g / s
+  have ht0 : 0 ≤ t := div_nonneg hg0 hs
+  have h2 : (0 : K) < ofNat K 2 := ofNat_pos (by omega)
+  if h1 : t ≤ ofNat K 1 / ofNat K 2 then
+    srBracketNoise 0 (ofNat K 1 / ofNat K 2) g s hs (div_pos (ofNat_pos (by omega)) h2) ht0 h1
+  else if h2b : t ≤ ofNat K 1 then
+    srBracketNoise (ofNat K 1 / ofNat K 2) (ofNat K 1) g s hs
+      (by rw [div_lt_iff_pos h2, ← ofNat_mul]; exact ofNat_lt_of_lt (by omega))
+      (le_of_lt (lt_of_not_le h1)) h2b
+  else if h3 : t ≤ ofNat K 3 / ofNat K 2 then
+    srBracketNoise (ofNat K 1) (ofNat K 3 / ofNat K 2) g s hs
+      (by rw [lt_div_iff_pos h2, ← ofNat_mul]; exact ofNat_lt_of_lt (by omega))
+      (le_of_lt (lt_of_not_le h2b)) h3
+  else if h4 : t ≤ ofNat K 2 then
+    srBracketNoise (ofNat K 3 / ofNat K 2) (ofNat K 2) g s hs
+      (by rw [div_lt_iff_pos h2, ← ofNat_mul]; exact ofNat_lt_of_lt (by omega))
+      (le_of_lt (lt_of_not_le h3)) h4
+  else if h5 : t ≤ ofNat K 3 then
+    srBracketNoise (ofNat K 2) (ofNat K 3) g s hs (ofNat_lt_of_lt (by omega))
+      (le_of_lt (lt_of_not_le h4)) h5
+  else if h6 : t ≤ ofNat K 4 then
+    srBracketNoise (ofNat K 3) (ofNat K 4) g s hs (ofNat_lt_of_lt (by omega))
+      (le_of_lt (lt_of_not_le h5)) h6
+  else
+    srBracketNoise (ofNat K 4) (ofNat K 6) g s hs (ofNat_lt_of_lt (by omega))
+      (le_of_lt (lt_of_not_le h6)) hg6
+
+/-- **Theorem E4a (Exact Variance Equivalence of `e2m1SrNoisePos` and `e2m1SrVarPos`)**:
+    The variance field `sigmaSq` of the actual 7-bracket `E2M1` SR distribution equals
+    `e2m1SrVarPos s (g / s)` identically! -/
+theorem e2m1SrNoisePos_sigmaSq_eq (s g : K) (hs : 0 < s) (hg0 : 0 ≤ g) (hg6 : g / s ≤ ofNat K 6) :
+    (e2m1SrNoisePos s g hs hg0 hg6).sigmaSq = e2m1SrVarPos s (g / s) := by
+  unfold e2m1SrNoisePos e2m1SrVarPos
+  dsimp only
+  split
+  · simp [srBracketNoise, sub_zero]
+  · split
+    · rfl
+    · split
+      · rfl
+      · split
+        · rfl
+        · split
+          · rfl
+          · split <;> rfl
+
+/-- Helper: algebraic rewrite of `sr_parametric_descent_lower` at `α = 3/2`. -/
+private theorem alpha_3_2_descent_bound {L : K} (hL : 0 < L) (S : Smooth1D K L)
+    (N : UnbiasedSRNoise K) (x : K) :
+    (ofNat K 3 / (ofNat K 8 * L)) * ((S.g x * S.g x) - ofNat K 3 * N.sigmaSq) ≤
+      expectedDescent S N x ((ofNat K 3 / ofNat K 2) / L) := by
+  have h2 : (0 : K) < ofNat K 2 := ofNat_pos (by omega)
+  have h8 : (0 : K) < ofNat K 8 := ofNat_pos (by omega)
+  have h2L : (0 : K) < ofNat K 2 * L := OrderedField.mul_pos h2 hL
+  have h8L : (0 : K) < ofNat K 8 * L := OrderedField.mul_pos h8 hL
+  have hsub : ofNat K 2 - ofNat K 3 / ofNat K 2 = ofNat K 1 / ofNat K 2 := by
+    apply mul_right_cancel (ne_of_gt h2)
+    rw [right_distrib_sub, div_mul_cancel _ (ne_of_gt h2), div_mul_cancel _ (ne_of_gt h2), ← ofNat_mul]
+    have h4 : ofNat K 1 + ofNat K 3 = ofNat K 4 := by rw [← ofNat_add]
+    rw [← h4, add_sub_cancel]
+  have hlb := sr_parametric_descent_lower hL S N x (α := ofNat K 3 / ofNat K 2)
+  dsimp only at hlb
+  have hEq : (ofNat K 3 / ofNat K 2 / (ofNat K 2 * L)) *
+             ((ofNat K 2 - ofNat K 3 / ofNat K 2) * (S.g x * S.g x) -
+              (ofNat K 3 / ofNat K 2) * N.sigmaSq) =
+             (ofNat K 3 / (ofNat K 8 * L)) * ((S.g x * S.g x) - ofNat K 3 * N.sigmaSq) := by
+    rw [hsub]
+    apply mul_right_cancel (ne_of_gt h8L)
+    have hR : ofNat K 3 / (ofNat K 8 * L) * ((S.g x * S.g x) - ofNat K 3 * N.sigmaSq) * (ofNat K 8 * L) =
+              ofNat K 3 * ((S.g x * S.g x) - ofNat K 3 * N.sigmaSq) := by
+      have r : ofNat K 3 / (ofNat K 8 * L) * ((S.g x * S.g x) - ofNat K 3 * N.sigmaSq) * (ofNat K 8 * L) =
+               (ofNat K 3 / (ofNat K 8 * L) * (ofNat K 8 * L)) * ((S.g x * S.g x) - ofNat K 3 * N.sigmaSq) := by ac_rfl
+      rw [r, div_mul_cancel _ (ne_of_gt h8L)]
+    rw [hR]
+    have h8e : ofNat K 8 * L = ofNat K 4 * (ofNat K 2 * L) := by
+      rw [← OrderedField.mul_assoc, ← ofNat_mul]
+    rw [h8e]
+    have hL1 : (ofNat K 3 / ofNat K 2) / (ofNat K 2 * L) *
+               (ofNat K 1 / ofNat K 2 * (S.g x * S.g x) - ofNat K 3 / ofNat K 2 * N.sigmaSq) *
+               (ofNat K 4 * (ofNat K 2 * L)) =
+               (ofNat K 3 / ofNat K 2) * ofNat K 4 *
+               (ofNat K 1 / ofNat K 2 * (S.g x * S.g x) - ofNat K 3 / ofNat K 2 * N.sigmaSq) := by
+      have r : (ofNat K 3 / ofNat K 2) / (ofNat K 2 * L) *
+               (ofNat K 1 / ofNat K 2 * (S.g x * S.g x) - ofNat K 3 / ofNat K 2 * N.sigmaSq) *
+               (ofNat K 4 * (ofNat K 2 * L)) =
+               ((ofNat K 3 / ofNat K 2) / (ofNat K 2 * L) * (ofNat K 2 * L)) * ofNat K 4 *
+               (ofNat K 1 / ofNat K 2 * (S.g x * S.g x) - ofNat K 3 / ofNat K 2 * N.sigmaSq) := by ac_rfl
+      rw [r, div_mul_cancel _ (ne_of_gt h2L)]
+    rw [hL1]
+    have h4e : ofNat K 4 = ofNat K 2 * ofNat K 2 := by rw [← ofNat_mul]
+    rw [h4e]
+    have h32 : (ofNat K 3 / ofNat K 2) * (ofNat K 2 * ofNat K 2) = ofNat K 3 * ofNat K 2 := by
+      rw [← OrderedField.mul_assoc, div_mul_cancel _ (ne_of_gt h2)]
+    rw [h32, OrderedField.mul_assoc, left_distrib_sub (ofNat K 2)]
+    congr 1
+    rw [← OrderedField.mul_assoc (ofNat K 2), mul_div_cancel _ (ne_of_gt h2), ofNat_one, OrderedField.one_mul,
+        ← OrderedField.mul_assoc (ofNat K 2), mul_div_cancel _ (ne_of_gt h2)]
+  rwa [hEq] at hlb
+
+/-- **Theorem E4b (Direct `E2M1` Max-4 SR Variance → 1D `α = 3/2` Descent Bridge)**:
+    Connecting `e2m1_sr_variance_exact_max4_max6` directly to `sr_parametric_descent_lower` at
+    `α = 3/2`: for any `L`-smooth 1D function `S` and block peak `M > 0` with `0 ≤ S.g x ≤ M`,
+    applying actual 7-bracket `E2M1` SR at `s = M / 4` satisfies
+    $$\mathbb{E}[\Delta f(x; \tfrac{3}{2L})] \ge \frac{3}{8L}\left(g(x)^2 - \frac{3}{64} M^2\right),$$
+    hence `64 * g(x)^2 > 3 * M^2` (`|g(x)| > (√3 / 8) M`) guarantees strict 1D expected descent! -/
+theorem sr_e2m1_max4_alpha_3_2_descent {L M : K} (hL : 0 < L) (hM : 0 < M)
+    (S : Smooth1D K L) (x : K) (hg0 : 0 ≤ S.g x) (hgM : S.g x ≤ M) :
+    have hs : (0 : K) < M / ofNat K 4 := div_pos hM (ofNat_pos (by omega))
+    have hg6 : S.g x / (M / ofNat K 4) ≤ ofNat K 6 := by
+      rw [div_le_iff_pos hs]
+      have h4 : (0 : K) < ofNat K 4 := ofNat_pos (by omega)
+      have hM64 : M ≤ ofNat K 6 * (M / ofNat K 4) := by
+        rw [mul_div_assoc _ _ (ne_of_gt h4), le_div_iff_pos h4, OrderedField.mul_comm (ofNat K 6)]
+        exact mul_le_mul_of_nonneg_left (ofNat_le_of_le (by omega)) (le_of_lt hM)
+      exact OrderedField.le_trans hgM hM64
+    let N := e2m1SrNoisePos (M / ofNat K 4) (S.g x) hs hg0 hg6
+    (ofNat K 3 / (ofNat K 8 * L)) * (S.g x * S.g x - ofNat K 3 * ((M * M) / ofNat K 64)) ≤
+      expectedDescent S N x ((ofNat K 3 / ofNat K 2) / L) := by
+  intro hs hg6 N
+  have hvar : N.sigmaSq ≤ (M * M) / ofNat K 64 := by
+    change (e2m1SrNoisePos (M / ofNat K 4) (S.g x) hs hg0 hg6).sigmaSq ≤ _
+    rw [e2m1SrNoisePos_sigmaSq_eq]
+    exact (e2m1_sr_variance_exact_max4_max6 hM).1 (S.g x) hg0 hgM
+  have h3 : (0 : K) < ofNat K 3 := ofNat_pos (by omega)
+  have h8L : (0 : K) < ofNat K 8 * L := OrderedField.mul_pos (ofNat_pos (by omega)) hL
+  have h3_var : ofNat K 3 * N.sigmaSq ≤ ofNat K 3 * ((M * M) / ofNat K 64) :=
+    mul_le_mul_of_nonneg_left hvar (le_of_lt h3)
+  have hdiff : S.g x * S.g x - ofNat K 3 * ((M * M) / ofNat K 64) ≤
+               S.g x * S.g x - ofNat K 3 * N.sigmaSq := by
+    rw [OrderedField.sub_eq_add_neg, OrderedField.sub_eq_add_neg]
+    exact OrderedField.add_le_add_left (neg_le_neg h3_var) (S.g x * S.g x)
+  have hmul := mul_le_mul_of_nonneg_left hdiff (le_of_lt (div_pos h3 h8L))
+  exact OrderedField.le_trans hmul (alpha_3_2_descent_bound hL S N x)
+
+/-- **Theorem E4c (Direct `E2M1` Max-6 SR Variance → 1D `α = 3/2` Descent Bridge)**:
+    For any `L`-smooth 1D function `S` and block peak `M > 0` with `0 ≤ S.g x ≤ M`, applying
+    actual 7-bracket `E2M1` SR at `s = M / 6` satisfies
+    $$\mathbb{E}[\Delta f(x; \tfrac{3}{2L})] \ge \frac{3}{8L}\left(g(x)^2 - \frac{3}{36} M^2\right),$$
+    hence `12 * g(x)^2 > M^2` (`|g(x)| > (√3 / 6) M`) guarantees strict 1D expected descent! -/
+theorem sr_e2m1_max6_alpha_3_2_descent {L M : K} (hL : 0 < L) (hM : 0 < M)
+    (S : Smooth1D K L) (x : K) (hg0 : 0 ≤ S.g x) (hgM : S.g x ≤ M) :
+    have hs : (0 : K) < M / ofNat K 6 := div_pos hM (ofNat_pos (by omega))
+    have hg6 : S.g x / (M / ofNat K 6) ≤ ofNat K 6 := by
+      have h6 : (0 : K) < ofNat K 6 := ofNat_pos (by omega)
+      rw [div_le_iff_pos hs, OrderedField.mul_comm (ofNat K 6), div_mul_cancel _ (ne_of_gt h6)]
+      exact hgM
+    let N := e2m1SrNoisePos (M / ofNat K 6) (S.g x) hs hg0 hg6
+    (ofNat K 3 / (ofNat K 8 * L)) * (S.g x * S.g x - ofNat K 3 * ((M * M) / ofNat K 36)) ≤
+      expectedDescent S N x ((ofNat K 3 / ofNat K 2) / L) := by
+  intro hs hg6 N
+  have hvar : N.sigmaSq ≤ (M * M) / ofNat K 36 := by
+    change (e2m1SrNoisePos (M / ofNat K 6) (S.g x) hs hg0 hg6).sigmaSq ≤ _
+    rw [e2m1SrNoisePos_sigmaSq_eq]
+    exact (e2m1_sr_variance_exact_max4_max6 hM).2.2.1 (S.g x) hg0 hgM
+  have h3 : (0 : K) < ofNat K 3 := ofNat_pos (by omega)
+  have h8L : (0 : K) < ofNat K 8 * L := OrderedField.mul_pos (ofNat_pos (by omega)) hL
+  have h3_var : ofNat K 3 * N.sigmaSq ≤ ofNat K 3 * ((M * M) / ofNat K 36) :=
+    mul_le_mul_of_nonneg_left hvar (le_of_lt h3)
+  have hdiff : S.g x * S.g x - ofNat K 3 * ((M * M) / ofNat K 36) ≤
+               S.g x * S.g x - ofNat K 3 * N.sigmaSq := by
+    rw [OrderedField.sub_eq_add_neg, OrderedField.sub_eq_add_neg]
+    exact OrderedField.add_le_add_left (neg_le_neg h3_var) (S.g x * S.g x)
+  have hmul := mul_le_mul_of_nonneg_left hdiff (le_of_lt (div_pos h3 h8L))
+  exact OrderedField.le_trans hmul (alpha_3_2_descent_bound hL S N x)
 
 end StochasticRounding
 

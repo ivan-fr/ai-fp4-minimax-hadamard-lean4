@@ -52,6 +52,136 @@ theorem hadamard32_orthogonality (i j : Fin 32) :
   have hall : ∀ a b : Fin 32, hadColDot 32 a.val b.val = if a = b then 32 else 0 := by decide
   exact hall i j
 
+/-- Recursive Sylvester–Hadamard matrix `H_{2^m}` of arbitrary power-of-two order `B = 2^m`:
+    `H_1 = [1]` and `H_{2^{m+1}} = [[H_{2^m}, H_{2^m}], [H_{2^m}, -H_{2^m}]]`. -/
+def sylvHad : Nat → Nat → Nat → Int
+  | 0, _, _ => 1
+  | m + 1, i, j =>
+    let half := pow2Nat m
+    if i < half then
+      if j < half then sylvHad m i j else sylvHad m i (j - half)
+    else
+      if j < half then sylvHad m (i - half) j else -(sylvHad m (i - half) (j - half))
+
+/-- Column inner product `∑_{r=0}^{k-1} H_{2^m}(r, i) * H_{2^m}(r, j)`. -/
+def sylvColDot (m : Nat) : Nat → Nat → Nat → Int
+  | 0, _, _ => 0
+  | k + 1, i, j => sylvColDot m k i j + sylvHad m k i * sylvHad m k j
+
+/-- Every Sylvester–Hadamard entry in ANY dimension `B = 2^m` squares to `1`. -/
+theorem sylvHad_sq (m i j : Nat) : sylvHad m i j * sylvHad m i j = 1 := by
+  induction m generalizing i j with
+  | zero => rfl
+  | succ m ih =>
+    unfold sylvHad
+    dsimp only
+    split
+    · split
+      · exact ih i j
+      · exact ih i (j - pow2Nat m)
+    · split
+      · exact ih (i - pow2Nat m) j
+      · rw [Int.neg_mul_neg]; exact ih (i - pow2Nat m) (j - pow2Nat m)
+
+private theorem sylvHad_succ (m r c : Nat) :
+    sylvHad (m + 1) r c =
+      if r < pow2Nat m then
+        if c < pow2Nat m then sylvHad m r c else sylvHad m r (c - pow2Nat m)
+      else
+        if c < pow2Nat m then sylvHad m (r - pow2Nat m) c else -(sylvHad m (r - pow2Nat m) (c - pow2Nat m)) := rfl
+
+/-- **Theorem D2b (Universal All-Power-of-Two Sylvester–Hadamard Orthogonality)**:
+    For EVERY `m : Nat` (`B = 2^m ∈ {1, 2, 4, 8, 16, 32, 64, 128, ...}`) and ALL
+    `i, j < 2^m`, `(H_{2^m}^T H_{2^m})_{i,j} = 2^m · δ_{i,j}` by structural induction on `m`! -/
+theorem sylvHad_ortho_all_pow2 (m : Nat) :
+    ∀ i j : Nat, i < pow2Nat m → j < pow2Nat m →
+      sylvColDot m (pow2Nat m) i j = if i = j then (pow2Nat m : Int) else 0 := by
+  induction m with
+  | zero =>
+    intro i j hi hj
+    have h0 : pow2Nat 0 = 1 := rfl
+    rw [h0] at hi hj
+    have hi0 : i = 0 := by omega
+    have hj0 : j = 0 := by omega
+    subst hi0; subst hj0; rfl
+  | succ m ih =>
+    intro i j hi hj
+    have hpow : pow2Nat (m + 1) = pow2Nat m + pow2Nat m := by
+      rw [pow2Nat_succ]; omega
+    rw [hpow]
+    have htop_dot : ∀ k : Nat, k ≤ pow2Nat m →
+        sylvColDot (m + 1) k i j =
+          sylvColDot m k (if i < pow2Nat m then i else i - pow2Nat m)
+                         (if j < pow2Nat m then j else j - pow2Nat m) := by
+      intro k hk
+      induction k with
+      | zero => rfl
+      | succ r ihr =>
+        show sylvColDot (m + 1) r i j + sylvHad (m + 1) r i * sylvHad (m + 1) r j =
+             sylvColDot m r _ _ + sylvHad m r _ * sylvHad m r _
+        rw [ihr (by omega)]
+        congr 1
+        have hr : r < pow2Nat m := by omega
+        rw [sylvHad_succ, sylvHad_succ]
+        simp only [hr, ↓reduceIte]
+        by_cases hi' : i < pow2Nat m <;> by_cases hj' : j < pow2Nat m <;> simp [hi', hj']
+    have hbot_dot : ∀ k : Nat, k ≤ pow2Nat m →
+        sylvColDot (m + 1) (pow2Nat m + k) i j =
+          sylvColDot (m + 1) (pow2Nat m) i j +
+          (if i < pow2Nat m then
+             (if j < pow2Nat m then sylvColDot m k i j
+              else -(sylvColDot m k i (j - pow2Nat m)))
+           else
+             (if j < pow2Nat m then -(sylvColDot m k (i - pow2Nat m) j)
+              else sylvColDot m k (i - pow2Nat m) (j - pow2Nat m))) := by
+      intro k hk
+      induction k with
+      | zero =>
+        simp only [Nat.add_zero, sylvColDot, Int.neg_zero, ite_self, Int.add_zero]
+      | succ r ihr =>
+        have hlhs : sylvColDot (m + 1) (pow2Nat m + (r + 1)) i j =
+                    sylvColDot (m + 1) (pow2Nat m + r) i j +
+                    sylvHad (m + 1) (pow2Nat m + r) i * sylvHad (m + 1) (pow2Nat m + r) j := rfl
+        rw [hlhs, ihr (by omega)]
+        have hnr : ¬ (pow2Nat m + r < pow2Nat m) := by omega
+        have hsub : pow2Nat m + r - pow2Nat m = r := by omega
+        rw [sylvHad_succ, sylvHad_succ]
+        simp only [hnr, hsub, ↓reduceIte]
+        by_cases hi' : i < pow2Nat m <;> by_cases hj' : j < pow2Nat m <;> simp only [hi', hj', ↓reduceIte]
+        · show _ + sylvHad m r i * sylvHad m r j = _ + (sylvColDot m r i j + sylvHad m r i * sylvHad m r j); omega
+        · show _ + sylvHad m r i * -(sylvHad m r (j - pow2Nat m)) =
+               _ + -(sylvColDot m r i (j - pow2Nat m) + sylvHad m r i * sylvHad m r (j - pow2Nat m))
+          rw [Int.mul_neg]; omega
+        · show _ + -(sylvHad m r (i - pow2Nat m)) * sylvHad m r j =
+               _ + -(sylvColDot m r (i - pow2Nat m) j + sylvHad m r (i - pow2Nat m) * sylvHad m r j)
+          rw [Int.neg_mul]; omega
+        · show _ + -(sylvHad m r (i - pow2Nat m)) * -(sylvHad m r (j - pow2Nat m)) =
+               _ + (sylvColDot m r (i - pow2Nat m) (j - pow2Nat m) + sylvHad m r (i - pow2Nat m) * sylvHad m r (j - pow2Nat m))
+          rw [Int.neg_mul_neg]; omega
+    rw [hbot_dot (pow2Nat m) (Nat.le_refl _), htop_dot (pow2Nat m) (Nat.le_refl _)]
+    have hi2 : i < pow2Nat m + pow2Nat m := by rw [← hpow]; exact hi
+    have hj2 : j < pow2Nat m + pow2Nat m := by rw [← hpow]; exact hj
+    by_cases hi' : i < pow2Nat m <;> by_cases hj' : j < pow2Nat m
+    · simp only [hi', hj', ↓reduceIte]
+      rw [ih i j hi' hj']
+      by_cases hij : i = j
+      · simp [hij]
+      · simp [hij]
+    · simp only [hi', hj', ↓reduceIte]
+      have hne : i ≠ j := by omega
+      simp only [hne, ↓reduceIte]; omega
+    · simp only [hi', hj', ↓reduceIte]
+      have hne : i ≠ j := by omega
+      simp only [hne, ↓reduceIte]; omega
+    · simp only [hi', hj', ↓reduceIte]
+      have hi_sub : i - pow2Nat m < pow2Nat m := by omega
+      have hj_sub : j - pow2Nat m < pow2Nat m := by omega
+      rw [ih (i - pow2Nat m) (j - pow2Nat m) hi_sub hj_sub]
+      by_cases hij : i = j
+      · subst hij; simp
+      · have hne_sub : i - pow2Nat m ≠ j - pow2Nat m := by omega
+        simp [hij, hne_sub]
+
 /-- Every Walsh–Hadamard entry squares to `1`. -/
 theorem hadEntry_sq (i j : Nat) : hadEntry i j * hadEntry i j = 1 := by
   unfold hadEntry; cases parityNat (i &&& j) <;> rfl

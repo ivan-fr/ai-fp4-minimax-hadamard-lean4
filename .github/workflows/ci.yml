@@ -1,4 +1,4 @@
-name: FP4 Minimax & Hadamard Lean 4 CI (v1.1.0)
+name: FP4 Minimax & Hadamard Lean 4 CI (v1.1.1)
 
 on:
   push:
@@ -23,7 +23,7 @@ jobs:
         run: |
           lake build
 
-      - name: Audit all 181 public theorem axioms (exact theorem-name set equality)
+      - name: Audit all 187 public theorem axioms (exact theorem-name set equality)
         working-directory: lean
         run: |
           lake env lean Fp4Cert/Audit.lean > /tmp/audit_axioms.txt
@@ -71,7 +71,7 @@ jobs:
               flags=re.MULTILINE,
           )
           audited = {name for name, _, _ in entries}
-          assert len(entries) == 181 and len(audited) == 181, f"Expected 181 unique audited theorems, got {len(audited)} ({len(entries)} lines)"
+          assert len(entries) == 187 and len(audited) == 187, f"Expected 187 unique audited theorems, got {len(audited)} ({len(entries)} lines)"
           assert declared == audited, f"Theorem set mismatch! Missing: {sorted(declared - audited)}, Extra: {sorted(audited - declared)}"
           for name, status, ax_str in entries:
               if "does not depend" in status:
@@ -79,7 +79,7 @@ jobs:
               axs = {a.strip() for a in ax_str.split(",") if a.strip()}
               bad = axs - allowed
               assert not bad, f"Forbidden axioms in {name}: {bad}"
-          print(f"Verified exact set match of all {len(audited)}/181 public Lean 4 theorems (standard kernel axioms only).")
+          print(f"Verified exact set match of all {len(audited)}/187 public Lean 4 theorems (70 domain + 117 OrderedField/QRat; standard kernel axioms only).")
           PY
 
       - name: Compile and run pure ISO C99 zero-float JSON certificate verifier
@@ -88,11 +88,34 @@ jobs:
             verifiers/c99/verify_fp4_certs.c -o /tmp/verify_fp4_certs
           /tmp/verify_fp4_certs data/fp4_minimax_certificates.json
 
-      - name: Run zero-float Python verifier & 14-case dual Python+C99 negative tamper suite
+      - name: Run zero-float Python verifier & 16-case dual Python+C99 negative tamper suite
         run: |
           python3 verifiers/python/verify_fp4_certs.py data/fp4_minimax_certificates.json
           python3 tests/test_negative_tamper.py /tmp/verify_fp4_certs
 
-      - name: Verify SHA-256 certificate manifest
+      - name: Verify SHA-256 certificate manifest & README/paper JSON consistency
         run: |
           sha256sum -c data/SHA256SUMS
+          python3 - <<'PY'
+          import json, pathlib
+          readme = pathlib.Path("README.md").read_text(encoding="utf-8")
+          tex = pathlib.Path("paper/FP4_Minimax_Hadamard_Lean4.tex").read_text(encoding="utf-8")
+          bw = json.loads(pathlib.Path("data/blackwell_gpt_fp4_results.json").read_text(encoding="utf-8"))
+          sqnr = bw["real_gpt_sqnr_audit"]
+          must_appear = [
+              f"{bw['training_results']['BF16 Baseline']['final_val_loss']:.4f}",
+              f"{bw['training_results']['NVFP4-Max6']['final_val_loss']:.4f}",
+              f"{bw['training_results']['NVFP4-QuadAnchor']['final_val_loss']:.4f}",
+              f"{bw['training_results']['NVFP4-QuadAnchor + H16']['final_val_loss']:.4f}",
+              f"{sqnr['weights_sqnr_db']['mxfp4_minimax']:.3f}",
+              f"{sqnr['activations_sqnr_db']['mxfp4_minimax']:.3f}",
+              f"{sqnr['weights_sqnr_db']['mxfp4_ocp']:.3f}",
+              f"{sqnr['activations_sqnr_db']['mxfp4_ocp']:.3f}",
+              f"{sqnr['weights_sqnr_db']['nvfp4_quad_anchor+H']:.3f}",
+              f"{sqnr['activations_sqnr_db']['nvfp4_quad_anchor+H']:.3f}",
+          ]
+          for tok in must_appear:
+              assert tok in readme, f"Missing {tok} in README.md"
+              assert tok in tex, f"Missing {tok} in paper/FP4_Minimax_Hadamard_Lean4.tex"
+          print(f"Verified {len(must_appear)}/{len(must_appear)} archived JSON headline metrics in both README.md and LaTeX manuscript.")
+          PY

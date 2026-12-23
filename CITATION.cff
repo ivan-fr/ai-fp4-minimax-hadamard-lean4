@@ -2,7 +2,7 @@ cff-version: 1.2.0
 title: "Pure-Kernel Lean 4 Certification of Exact Hardware Minimax Scaling, Walsh-Hadamard Coherence, and Stochastic-Rounding SNR Thresholds for FP4 Training (NVFP4 vs. MXFP4)"
 message: "If you use this Lean 4 formalization, exact verifiers, or results, please cite this work."
 type: software
-version: "1.1.0"
+version: "1.1.1"
 date-released: "2026-12-23"
 license: MIT
 authors:

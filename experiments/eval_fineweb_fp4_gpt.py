@@ -760,9 +760,16 @@ def main() -> None:
     ap.add_argument("--eval-every", type=int, default=100)
     ap.add_argument("--lr", type=float, default=1.2e-3)
     ap.add_argument("--seed", type=int, default=20261223)
+    ap.add_argument(
+        "--seeds",
+        type=str,
+        default="",
+        help="Optional comma-separated list of seeds (e.g. '20261223,20261224,20261225') for multi-seed guarded QuadAnchor evaluation",
+    )
     ap.add_argument("--bench-kernel", action="store_true", help="Run 8.39M-elem CUDA-event kernel timing benchmark and exit")
     ap.add_argument("--out", type=str, default="/tmp/blackwell_gpt_fp4_results.json")
     args = ap.parse_args()
+    seed_list = [int(s.strip()) for s in args.seeds.split(",") if s.strip()] if args.seeds.strip() else [args.seed]
 
     assert torch.cuda.is_available(), "CUDA GPU required!"
     device = torch.device("cuda")
@@ -771,7 +778,7 @@ def main() -> None:
     gpu_name = torch.cuda.get_device_name(0)
     vram_gb = torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
     print(f"=== NVIDIA Blackwell FineWeb-10B FP4 GPT Emulation Benchmark ===")
-    print(f"GPU: {gpu_name} ({vram_gb:.1f} GB) | PyTorch {torch.__version__} | CUDA {torch.version.cuda}")
+    print(f"GPU: {gpu_name} ({vram_gb:.1f} GB) | PyTorch {torch.__version__} | CUDA {torch.version.cuda} | seeds={seed_list}")
 
     self_check_e4m3fn_ceil(device)
     H16 = build_hadamard(16, device)
@@ -807,25 +814,41 @@ def main() -> None:
     ]
 
     results = {}
+    multi_seed_results = {}
     bf16_model = None
     t_all = time.time()
     for label, scheme, had in configs:
-        print(f"\n--- Running {label} (steps={args.steps}, tokens={args.steps*args.batch_size*args.grad_accum*cfg.seq_len:,}) ---", flush=True)
-        res, maybe_model = run_config(
-            label, scheme, had, cfg, tr_tokens, va_tokens,
-            args.steps, args.batch_size, args.grad_accum, args.eval_every,
-            args.lr, args.seed, device, H16, H32,
-            return_model=(scheme == "bf16_baseline"),
-        )
-        results[label] = res
-        if maybe_model is not None:
-            bf16_model = maybe_model
+        per_seed = []
+        for s_idx, cur_seed in enumerate(seed_list):
+            print(f"\n--- Running {label} (seed={cur_seed}, steps={args.steps}, tokens={args.steps*args.batch_size*args.grad_accum*cfg.seq_len:,}) ---", flush=True)
+            res, maybe_model = run_config(
+                label, scheme, had, cfg, tr_tokens, va_tokens,
+                args.steps, args.batch_size, args.grad_accum, args.eval_every,
+                args.lr, cur_seed, device, H16, H32,
+                return_model=(scheme == "bf16_baseline" and s_idx == 0),
+            )
+            per_seed.append(res)
+            if maybe_model is not None:
+                bf16_model = maybe_model
+        results[label] = per_seed[0]
+        if len(seed_list) > 1:
+            vls = [r["final_val_loss"] for r in per_seed]
+            ppls = [r["final_val_ppl"] for r in per_seed]
+            multi_seed_results[label] = {
+                "seeds": seed_list,
+                "per_seed": per_seed,
+                "val_loss_mean": round(float(np.mean(vls)), 5),
+                "val_loss_std": round(float(np.std(vls, ddof=1)), 5),
+                "val_ppl_mean": round(float(np.mean(ppls)), 4),
+                "val_ppl_std": round(float(np.std(ppls, ddof=1)), 4),
+            }
 
     real_audit = audit_real_gpt_tensors(bf16_model, va_tokens, cfg, device, H16, H32)
     total_wall = time.time() - t_all
 
     payload = {
         "schema": "blackwell-fineweb-fp4-gpt-v1",
+        "quad_anchor_selector": "linf_guarded_mse_min",
         "hardware": {
             "gpu_name": gpu_name,
             "vram_gb": round(vram_gb, 2),
@@ -854,18 +877,25 @@ def main() -> None:
             "batch_size": args.batch_size,
             "grad_accum": args.grad_accum,
             "lr_max": args.lr,
-            "seed": args.seed,
+            "seed": seed_list[0],
+            "seeds": seed_list,
         },
         "training_results": results,
         "real_gpt_sqnr_audit": real_audit,
         "total_wall_sec": round(total_wall, 2),
     }
+    if multi_seed_results:
+        payload["multi_seed_summary"] = multi_seed_results
     out_p = pathlib.Path(args.out)
     out_p.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-    print(f"\n=== FINISHED ALL 7 CONFIGS + REAL GPT AUDIT IN {total_wall/60.0:.2f} min ===")
+    print(f"\n=== FINISHED ALL {len(configs)} CONFIGS ({len(seed_list)} seed(s)) + REAL GPT AUDIT IN {total_wall/60.0:.2f} min ===")
     print(f"Saved JSON to {out_p}")
     for label, r in results.items():
-        print(f"  {label:24s} | val_loss = {r['final_val_loss']:.4f} | ppl = {r['final_val_ppl']:.2f} | {r['wall_sec']:.1f}s")
+        if label in multi_seed_results:
+            ms = multi_seed_results[label]
+            print(f"  {label:24s} | val_loss = {ms['val_loss_mean']:.4f} ± {ms['val_loss_std']:.4f} | ppl = {ms['val_ppl_mean']:.2f} ± {ms['val_ppl_std']:.2f}")
+        else:
+            print(f"  {label:24s} | val_loss = {r['final_val_loss']:.4f} | ppl = {r['final_val_ppl']:.2f} | {r['wall_sec']:.1f}s")
 
 
 if __name__ == "__main__":
